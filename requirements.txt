@@ -1,0 +1,11 @@
+# Generator, CLI and tests
+numpy==2.5.5
+scipy==1.18.1
+nibabel==5.5.0
+pyyaml==6.0.4
+pytest==9.2.0
+# Notebooks and segmentation experiments (roadmap phase 2)
+antspyx==0.6.3
+torchio==1.2.1
+monai==1.6.2
+torch==2.15.0

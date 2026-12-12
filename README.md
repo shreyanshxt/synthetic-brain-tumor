@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/Status-Research-green)
 ![Notebook](https://img.shields.io/badge/Format-Jupyter-orange)
 
-> **A medical imaging pipeline for generating realistic synthetic brain tumors in MRI volumes**  
+> **Turn one real, tumor-free brain MRI into many 3D tumor-affected scans, each with its ground-truth segmentation mask**  
 > Designed for **data augmentation, model robustness, and medical AI research**.
 
 ---
@@ -37,11 +37,31 @@ The generated tumors can be seamlessly fused into real MRI volumes, making the d
 ✅ Plug-and-play with deep learning pipelines  
 
 ---
-git clone https://github.com/your-username/synthetic-tumor-generation.git
+## 🚀 Quick start
 
-cd synthetic-tumor-generation
+```bash
+git clone https://github.com/shreyanshxt/synthetic-brain-tumor.git
+cd synthetic-brain-tumor
+pip install -r requirements.txt
 
-jupyter notebook synthetic_tumor.ipynb
+# From one healthy scan, write 50 different tumor-affected scans plus their masks
+PYTHONPATH=src python -m synth.generate --input t1.nii.gz --n 50 --out data/synth/ --config configs/tumor.yaml
+
+# Run the tests
+pytest
+```
+
+Or from Python:
+
+```python
+from synth.tumor import TumorParams, insert_tumor
+new_volume, mask = insert_tumor(volume, seed=42, params=TumorParams(radius_range=(5, 15)))
+```
+
+Each scan gets 1 to 3 tumors (configurable), each with a necrotic core, an enhancing rim and surrounding edema. Masks use BraTS labels: 0 background, 1 necrotic core, 2 edema, 3 enhancing tumor; whole tumor is `mask > 0`.
+
+Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
+
 ![Tumor Inserted](axial_slice.png)
 ![Tumor Inserted Section 2](sagittal_slice.png)
 ## 🧱 Pipeline Architecture
@@ -59,13 +79,18 @@ MRI Volume
    │
    ├── Intensity Blending
    │
-   └── Synthetic Tumor MRI Output
-📁 synthetic-tumor-generation/
-│
-├── 📓 synthetic_tumor.ipynb   # Main pipeline notebook
-├── 📄 README.md               # Project documentation
-├── 📄 requirements.txt        # Dependencies
-└── 📁 outputs/
-    └── synthetic_mri.nii.gz
+   └── Synthetic Tumor MRI + Segmentation Mask
+```
 
+## 📁 Repository layout
 
+```text
+synthetic-brain-tumor/
+├── src/synth/tumor.py         # insert_tumor(volume, seed, params) -> (volume, mask)
+├── src/synth/generate.py      # CLI: python -m synth.generate
+├── configs/tumor.yaml         # tumor parameters and seed
+├── tests/test_tumor.py        # shape, non-empty mask, determinism, CLI
+├── synthetic_tumor.ipynb      # original exploration notebook
+├── autoencoder_vae_skip_grayscale.ipynb  # 2D VAE experiment
+└── requirements.txt           # pinned dependencies
+```
