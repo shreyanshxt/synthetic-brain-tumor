@@ -3,10 +3,10 @@
 Mask labels follow BraTS: 0 background, 1 necrotic core, 2 edema, 3 enhancing tumor.
 Whole tumor is mask > 0.
 """
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
-from scipy.ndimage import binary_closing, binary_erosion, gaussian_filter
+from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, gaussian_filter, label
 
 
 @dataclass
@@ -17,6 +17,9 @@ class TumorParams:
     edge_sigma: float = 1.5             # Gaussian blur (voxels) of the blending edge
     brain_threshold: float = 0.05       # brain = voxels above this fraction of the max
     margin: int = 2                     # min distance (voxels) between tumor and brain edge
+    channel_gains: tuple = ()           # per-channel intensity multiplier for 4D (C,Z,Y,X) input, e.g. (T1, T1ce, T2, FLAIR)
+    brain_ref: object = None            # internal: shared brain-mask source for multi-channel input
+    gain: float = 1.0                   # internal: this channel's multiplier
     tumors_per_scan: tuple = (1, 1)     # inclusive range of tumors inserted per scan
     necrosis_fraction: float = 0.5      # necrotic core radius as a fraction of the tumor's; 0 = none
     necrosis_intensity: float = -0.2    # necrotic core change, fraction of the brain's 99th percentile
@@ -25,7 +28,7 @@ class TumorParams:
 
     @classmethod
     def from_dict(cls, d):
-        names = {f.name for f in fields(cls)}
+        names = {f.name for f in fields(cls)} - {"brain_ref", "gain"}
         unknown = set(d) - names
         if unknown:
             raise ValueError(f"unknown tumor params: {sorted(unknown)}")
@@ -35,8 +38,12 @@ class TumorParams:
 def brain_mask(volume, threshold=0.05):
     vmax = volume.max()
     mask = volume > threshold * vmax if vmax > 0 else np.zeros(volume.shape, bool)
-    mask = binary_erosion(mask, iterations=2)
-    return binary_closing(mask, iterations=2)
+    mask = binary_closing(binary_erosion(mask, iterations=2), iterations=2)
+    # Keep the largest connected component (drops scanner noise and neck/skull fragments) and fill holes.
+    comp, n = label(mask)
+    if n > 1:
+        mask = comp == (np.bincount(comp.ravel())[1:].argmax() + 1)
+    return binary_fill_holes(mask)
 
 
 NECROSIS, EDEMA, ENHANCING = 1, 2, 3
@@ -50,10 +57,21 @@ def insert_tumor(volume, seed, params=None):
     params = params or TumorParams()
     rng = np.random.default_rng(seed)
     volume = np.nan_to_num(np.asarray(volume, dtype=np.float32))
+    if volume.ndim == 4:  # (C, Z, Y, X): one tumor geometry, per-channel intensity
+        gains = params.channel_gains or (1.0,) * len(volume)
+        if len(gains) != len(volume):
+            raise ValueError(f"channel_gains has {len(gains)} entries for {len(volume)} channels")
+        ref = volume.max(axis=0)  # brain mask from the union of channels
+        chans, labels = [], None
+        for v, g in zip(volume, gains):
+            # Same seed per channel => identical geometry; only the gain differs.
+            out, labels = insert_tumor(v, seed, replace(params, channel_gains=(), brain_ref=ref, gain=g))
+            chans.append(out)
+        return np.stack(chans), labels
     if volume.ndim != 3:
-        raise ValueError(f"expected a 3D volume, got shape {volume.shape}")
+        raise ValueError(f"expected a 3D or 4D volume, got shape {volume.shape}")
 
-    brain = brain_mask(volume, params.brain_threshold)
+    brain = brain_mask(volume if params.brain_ref is None else params.brain_ref, params.brain_threshold)
     if not brain.any():
         raise ValueError("no brain voxels found; check brain_threshold")
     scale = np.percentile(volume[brain], 99)
@@ -90,5 +108,5 @@ def insert_tumor(volume, seed, params=None):
         delta[necrosis] += params.necrosis_intensity * scale
 
     # Blur the change so tumors blend into surrounding tissue instead of having hard edges.
-    out = volume + gaussian_filter(delta, sigma=params.edge_sigma) * brain
+    out = volume + params.gain * gaussian_filter(delta, sigma=params.edge_sigma) * brain
     return np.clip(out, 0, None).astype(np.float32), labels

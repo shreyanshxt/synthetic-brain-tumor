@@ -25,13 +25,18 @@ def main(argv=None):
 
     img = nib.load(args.input)
     volume = np.squeeze(img.get_fdata())
+    multi = volume.ndim == 4  # NIfTI stores channels last: (X, Y, Z, C)
+    if multi:
+        volume = np.moveaxis(volume, -1, 0)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stem = Path(args.input).name.split(".")[0]
 
     for i in range(args.n):
         vol, mask = insert_tumor(volume, seed + i, params)
-        nib.save(nib.Nifti1Image(vol, img.affine, img.header), out / f"{stem}_synth{i:03d}.nii.gz")
+        if multi:
+            vol = np.moveaxis(vol, 0, -1)
+        nib.save(nib.Nifti1Image(vol, img.affine, img.header), out / f"{stem}_synth{i:03d}_img.nii.gz")
         nib.save(nib.Nifti1Image(mask, img.affine), out / f"{stem}_synth{i:03d}_mask.nii.gz")
     print(f"wrote {args.n} volumes and masks to {out}")
 

@@ -64,6 +64,23 @@ Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and t
 
 ![Tumor Inserted](axial_slice.png)
 ![Tumor Inserted Section 2](sagittal_slice.png)
+## 🧪 Does it help segmentation? (experiments)
+
+Multi-channel scans work too: pass a 4D NIfTI `(X, Y, Z, C)` (e.g. T1, T1ce, T2, FLAIR) and set `channel_gains` in the config. All channels share one tumor shape and mask.
+
+```bash
+# 1. Make synthetic cases from healthy scans (writes *_img.nii.gz and *_mask.nii.gz)
+PYTHONPATH=src python -m synth.generate --input healthy_4ch.nii.gz --n 100 --out data/synth/ --config configs/tumor.yaml
+
+# 2. Low-data grid: 3D U-Net, real-only vs real+synthetic, 10/25/50% of real cases, 3 seeds, fixed patient-level test set
+PYTHONPATH=src python -m synth.train --real data/real --synth data/synth --out runs/
+
+# 3. Shortcut audit: can a classifier tell synthetic tumors from real ones? (AUC near 0.5 is good)
+PYTHONPATH=src python -m synth.audit --real data/real --synth data/synth
+```
+
+`data/real` holds BraTS cases in the same `*_img.nii.gz` / `*_mask.nii.gz` layout. Results (Dice, HD95 per run) go to `runs/results.json`. **No results are reported yet:** the training and audit code is smoke-tested on phantoms only.
+
 ## 🧱 Pipeline Architecture
 
 ```text
@@ -88,6 +105,8 @@ MRI Volume
 synthetic-brain-tumor/
 ├── src/synth/tumor.py         # insert_tumor(volume, seed, params) -> (volume, mask)
 ├── src/synth/generate.py      # CLI: python -m synth.generate
+├── src/synth/train.py         # real-only vs real+synthetic 3D U-Net grid (MONAI)
+├── src/synth/audit.py         # real-vs-synthetic shortcut audit
 ├── configs/tumor.yaml         # tumor parameters and seed
 ├── tests/test_tumor.py        # shape, non-empty mask, determinism, CLI
 ├── synthetic_tumor.ipynb      # original exploration notebook

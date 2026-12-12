@@ -52,5 +52,39 @@ def test_cli_writes_volumes_and_masks(tmp_path):
     nib.save(nib.Nifti1Image(phantom((40, 40, 40)), np.eye(4)), src)
     main(["--input", str(src), "--n", "2", "--out", str(tmp_path / "out"), "--seed", "5"])
     files = sorted(p.name for p in (tmp_path / "out").iterdir())
-    assert files == ["t1_synth000.nii.gz", "t1_synth000_mask.nii.gz", "t1_synth001.nii.gz", "t1_synth001_mask.nii.gz"]
+    assert files == ["t1_synth000_img.nii.gz", "t1_synth000_mask.nii.gz", "t1_synth001_img.nii.gz", "t1_synth001_mask.nii.gz"]
     assert nib.load(tmp_path / "out" / "t1_synth000_mask.nii.gz").get_fdata().sum() > 0
+
+
+def test_multichannel_shares_geometry():
+    vol = phantom()
+    four = np.stack([vol, vol * 0.5, vol * 2, vol])
+    out, mask = insert_tumor(four, seed=4, params=TumorParams(channel_gains=(1, 1.5, 0.5, 2)))
+    assert out.shape == four.shape and mask.shape == vol.shape
+    single_mask = insert_tumor(vol, seed=4)[1]
+    assert np.array_equal(mask, single_mask)  # same geometry as the single-channel run
+    change = out - four
+    assert change[3][mask == 3].mean() > change[2][mask == 3].mean()  # larger gain, larger change
+
+
+def test_brain_mask_drops_stray_fragment():
+    vol = phantom()
+    vol[2:8, 2:8, 2:8] = 100  # detached bright blob outside the brain
+    from synth.tumor import brain_mask
+    assert not brain_mask(vol)[4, 4, 4]
+
+
+def test_train_and_audit_smoke(tmp_path):
+    """End-to-end on phantoms: generate 'real' and 'synthetic' cases, train 1 epoch, run the audit."""
+    from synth import audit, train
+    for name, seed in (("real", 100), ("synth", 0)):
+        for k in range(6):
+            src = tmp_path / f"{name}{k}.nii.gz"
+            four = np.moveaxis(np.stack([phantom((32, 32, 32))] * 2), 0, -1)
+            nib.save(nib.Nifti1Image(four, np.eye(4)), src)
+            main(["--input", str(src), "--n", "1", "--out", str(tmp_path / name), "--seed", str(seed + k)])
+    # generate wrote <name>k_synth000_*; train/audit only need the *_img / *_mask pattern
+    real, synth = train.load_pairs(tmp_path / "real"), train.load_pairs(tmp_path / "synth")
+    d, h = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
+    assert 0 <= d <= 1
+    assert 0 <= audit.audit(real, synth) <= 1
