@@ -88,3 +88,15 @@ def test_train_and_audit_smoke(tmp_path):
     d, h = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
     assert 0 <= d <= 1
     assert 0 <= audit.audit(real, synth) <= 1
+
+
+def test_prepare_brats(tmp_path):
+    from synth.prepare_brats import prepare
+    case = tmp_path / "brats" / "BraTS2021_00000"
+    case.mkdir(parents=True)
+    for name in ("t1", "t1ce", "t2", "flair"):
+        nib.save(nib.Nifti1Image(phantom((16, 16, 16)), np.eye(4)), case / f"BraTS2021_00000_{name}.nii.gz")
+    nib.save(nib.Nifti1Image(np.ones((16, 16, 16), np.uint8), np.eye(4)), case / "BraTS2021_00000_seg.nii.gz")
+    assert prepare(tmp_path / "brats", tmp_path / "real") == 1
+    assert nib.load(tmp_path / "real" / "BraTS2021_00000_img.nii.gz").shape == (16, 16, 16, 4)
+    assert (tmp_path / "real" / "BraTS2021_00000_mask.nii.gz").exists()

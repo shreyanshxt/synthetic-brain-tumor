@@ -66,9 +66,14 @@ Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and t
 ![Tumor Inserted Section 2](sagittal_slice.png)
 ## 🧪 Does it help segmentation? (experiments)
 
+Easiest path: open [`run_experiments.ipynb`](run_experiments.ipynb) in Colab (GPU runtime), set your data paths in one cell and run it top to bottom. It prepares BraTS, generates synthetic cases, runs the audit and the training grid, and plots Dice vs. real-data fraction.
+
 Multi-channel scans work too: pass a 4D NIfTI `(X, Y, Z, C)` (e.g. T1, T1ce, T2, FLAIR) and set `channel_gains` in the config. All channels share one tumor shape and mask.
 
 ```bash
+# 0. Convert BraTS 2021 folders to the *_img / *_mask layout
+PYTHONPATH=src python -m synth.prepare_brats --brats BraTS2021_Training_Data --out data/real --max-cases 100
+
 # 1. Make synthetic cases from healthy scans (writes *_img.nii.gz and *_mask.nii.gz)
 PYTHONPATH=src python -m synth.generate --input healthy_4ch.nii.gz --n 100 --out data/synth/ --config configs/tumor.yaml
 
@@ -105,10 +110,12 @@ MRI Volume
 synthetic-brain-tumor/
 ├── src/synth/tumor.py         # insert_tumor(volume, seed, params) -> (volume, mask)
 ├── src/synth/generate.py      # CLI: python -m synth.generate
+├── src/synth/prepare_brats.py # BraTS folders -> *_img / *_mask NIfTI pairs
 ├── src/synth/train.py         # real-only vs real+synthetic 3D U-Net grid (MONAI)
 ├── src/synth/audit.py         # real-vs-synthetic shortcut audit
 ├── configs/tumor.yaml         # tumor parameters and seed
 ├── tests/test_tumor.py        # shape, non-empty mask, determinism, CLI
+├── run_experiments.ipynb      # Colab: prepare data, audit, train, plot
 ├── synthetic_tumor.ipynb      # original exploration notebook
 ├── autoencoder_vae_skip_grayscale.ipynb  # 2D VAE experiment
 └── requirements.txt           # pinned dependencies
