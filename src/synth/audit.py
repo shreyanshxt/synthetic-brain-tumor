@@ -1,0 +1,50 @@
+"""Shortcut audit: can a simple classifier tell synthetic tumors from real ones?
+
+High AUC on easy features (edge sharpness, intensity histogram) means a segmenter could learn the
+artefact instead of the anatomy. Report the AUC, then fix the blending (edge_sigma, intensity) if needed.
+
+  python -m synth.audit --real data/real --synth data/synth
+Both folders use the *_img.nii.gz / *_mask.nii.gz layout described in synth.train.
+"""
+import argparse
+
+import nibabel as nib
+import numpy as np
+from scipy.ndimage import binary_dilation, binary_erosion
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import cross_val_predict
+
+from synth.train import load_pairs
+
+
+def features(img, mask, channel=0, bins=8):
+    """Edge sharpness + intensity histogram of the tumor, relative to surrounding tissue."""
+    v = img[..., channel] if img.ndim == 4 else img
+    tumor = mask > 0
+    ring = binary_dilation(tumor, iterations=3) & ~tumor
+    inner = tumor & ~binary_erosion(tumor, iterations=2)
+    grad = np.sqrt(sum(g ** 2 for g in np.gradient(v.astype(np.float32))))
+    ref = v[ring].mean() + 1e-6
+    hist = np.histogram(v[tumor] / ref, bins=bins, range=(0, 3), density=True)[0]
+    return np.r_[grad[inner].mean() / ref, v[tumor].std() / ref, v[tumor].mean() / ref, hist]
+
+
+def audit(real, synth):
+    X = np.array([features(np.asarray(nib.load(i).dataobj, dtype=np.float32), np.asarray(nib.load(m).dataobj)) for i, m in real + synth])
+    y = np.r_[np.zeros(len(real)), np.ones(len(synth))]
+    X = (X - X.mean(0)) / (X.std(0) + 1e-8)
+    p = cross_val_predict(LogisticRegression(max_iter=1000, class_weight="balanced"), X, y, cv=5, method="predict_proba")[:, 1]
+    return roc_auc_score(y, p)
+
+
+def main(argv=None):
+    a = argparse.ArgumentParser()
+    a.add_argument("--real", required=True); a.add_argument("--synth", required=True)
+    a = a.parse_args(argv)
+    auc = audit(load_pairs(a.real), load_pairs(a.synth))
+    print(f"real-vs-synthetic AUC = {auc:.3f}  (0.5 = indistinguishable, 1.0 = trivially separable)")
+
+
+if __name__ == "__main__":
+    main()

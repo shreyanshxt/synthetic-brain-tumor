@@ -1,0 +1,102 @@
+import numpy as np
+import nibabel as nib
+
+from synth.generate import main
+from synth.tumor import TumorParams, insert_tumor
+
+
+def phantom(shape=(64, 64, 64)):
+    """Ellipsoidal 'brain' with mild texture, zeros outside."""
+    grid = np.ogrid[tuple(slice(0, s) for s in shape)]
+    dist = sum(((g - s / 2) / (s * 0.4)) ** 2 for g, s in zip(grid, shape))
+    rng = np.random.default_rng(0)
+    return np.where(dist <= 1, 100 + 5 * rng.standard_normal(shape), 0).astype(np.float32)
+
+
+def test_shape_and_nonempty_mask():
+    vol = phantom()
+    out, mask = insert_tumor(vol, seed=1)
+    assert out.shape == vol.shape and mask.shape == vol.shape
+    assert set(np.unique(mask)) == {0, 1, 2, 3}  # background, necrosis, edema, enhancing
+    assert out[mask == 3].mean() > vol[mask == 3].mean()  # enhancing tumor brightens tissue
+    assert np.all(out[vol == 0] == 0)  # nothing added outside the brain
+
+
+def test_multiple_tumors_and_no_substructures():
+    vol = phantom()
+    one = insert_tumor(vol, seed=2, params=TumorParams(radius_range=(4, 6)))[1]
+    many = insert_tumor(vol, seed=2, params=TumorParams(radius_range=(4, 6), tumors_per_scan=(4, 4)))[1]
+    assert (many > 0).sum() > (one > 0).sum()
+    plain = insert_tumor(vol, seed=2, params=TumorParams(necrosis_fraction=0, edema_extent=0))[1]
+    assert set(np.unique(plain)) == {0, 3}
+
+
+def test_same_seed_same_output():
+    vol = phantom()
+    a = insert_tumor(vol, seed=7)
+    b = insert_tumor(vol, seed=7)
+    c = insert_tumor(vol, seed=8)
+    assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
+    assert not np.array_equal(a[1], c[1])
+
+
+def test_input_not_modified():
+    vol = phantom()
+    before = vol.copy()
+    insert_tumor(vol, seed=3, params=TumorParams(radius_range=(4, 8)))
+    assert np.array_equal(vol, before)
+
+
+def test_cli_writes_volumes_and_masks(tmp_path):
+    src = tmp_path / "t1.nii.gz"
+    nib.save(nib.Nifti1Image(phantom((40, 40, 40)), np.eye(4)), src)
+    main(["--input", str(src), "--n", "2", "--out", str(tmp_path / "out"), "--seed", "5"])
+    files = sorted(p.name for p in (tmp_path / "out").iterdir())
+    assert files == ["t1_synth000_img.nii.gz", "t1_synth000_mask.nii.gz", "t1_synth001_img.nii.gz", "t1_synth001_mask.nii.gz"]
+    assert nib.load(tmp_path / "out" / "t1_synth000_mask.nii.gz").get_fdata().sum() > 0
+
+
+def test_multichannel_shares_geometry():
+    vol = phantom()
+    four = np.stack([vol, vol * 0.5, vol * 2, vol])
+    out, mask = insert_tumor(four, seed=4, params=TumorParams(channel_gains=(1, 1.5, 0.5, 2)))
+    assert out.shape == four.shape and mask.shape == vol.shape
+    single_mask = insert_tumor(vol, seed=4)[1]
+    assert np.array_equal(mask, single_mask)  # same geometry as the single-channel run
+    change = out - four
+    assert change[3][mask == 3].mean() > change[2][mask == 3].mean()  # larger gain, larger change
+
+
+def test_brain_mask_drops_stray_fragment():
+    vol = phantom()
+    vol[2:8, 2:8, 2:8] = 100  # detached bright blob outside the brain
+    from synth.tumor import brain_mask
+    assert not brain_mask(vol)[4, 4, 4]
+
+
+def test_train_and_audit_smoke(tmp_path):
+    """End-to-end on phantoms: generate 'real' and 'synthetic' cases, train 1 epoch, run the audit."""
+    from synth import audit, train
+    for name, seed in (("real", 100), ("synth", 0)):
+        for k in range(6):
+            src = tmp_path / f"{name}{k}.nii.gz"
+            four = np.moveaxis(np.stack([phantom((32, 32, 32))] * 2), 0, -1)
+            nib.save(nib.Nifti1Image(four, np.eye(4)), src)
+            main(["--input", str(src), "--n", "1", "--out", str(tmp_path / name), "--seed", str(seed + k)])
+    # generate wrote <name>k_synth000_*; train/audit only need the *_img / *_mask pattern
+    real, synth = train.load_pairs(tmp_path / "real"), train.load_pairs(tmp_path / "synth")
+    d, h = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
+    assert 0 <= d <= 1
+    assert 0 <= audit.audit(real, synth) <= 1
+
+
+def test_prepare_brats(tmp_path):
+    from synth.prepare_brats import prepare
+    case = tmp_path / "brats" / "BraTS2021_00000"
+    case.mkdir(parents=True)
+    for name in ("t1", "t1ce", "t2", "flair"):
+        nib.save(nib.Nifti1Image(phantom((16, 16, 16)), np.eye(4)), case / f"BraTS2021_00000_{name}.nii.gz")
+    nib.save(nib.Nifti1Image(np.ones((16, 16, 16), np.uint8), np.eye(4)), case / "BraTS2021_00000_seg.nii.gz")
+    assert prepare(tmp_path / "brats", tmp_path / "real") == 1
+    assert nib.load(tmp_path / "real" / "BraTS2021_00000_img.nii.gz").shape == (16, 16, 16, 4)
+    assert (tmp_path / "real" / "BraTS2021_00000_mask.nii.gz").exists()
