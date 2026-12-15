@@ -21,7 +21,11 @@ from synth.train import load_pairs
 def features(img, mask, channel=0, bins=8):
     """Edge sharpness + intensity histogram of the tumor, relative to surrounding tissue."""
     v = img[..., channel] if img.ndim == 4 else img
-    tumor = mask > 0
+    # Crop to the tumor's bounding box (+ margin): the filters below are far too slow on whole volumes.
+    idx = np.argwhere(mask > 0)
+    lo, hi = np.maximum(idx.min(0) - 6, 0), idx.max(0) + 7
+    box = tuple(slice(a, b) for a, b in zip(lo, hi))
+    v, tumor = v[box], mask[box] > 0
     ring = binary_dilation(tumor, iterations=3) & ~tumor
     inner = tumor & ~binary_erosion(tumor, iterations=2)
     grad = np.sqrt(sum(g ** 2 for g in np.gradient(v.astype(np.float32))))

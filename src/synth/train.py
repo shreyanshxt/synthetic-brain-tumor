@@ -10,6 +10,7 @@ Real cases are split by patient (file), never by slice. Writes results.json with
 import argparse
 import json
 import random
+from functools import lru_cache
 from pathlib import Path
 
 import nibabel as nib
@@ -27,11 +28,12 @@ def load_pairs(folder):
     return list(zip(imgs, masks))
 
 
-def load(pair, size):
+@lru_cache(maxsize=None)  # each case is read, resized and moved to the GPU once, then reused by every run in the grid
+def load(pair, size, device="cpu"):
     img = np.moveaxis(np.asarray(nib.load(pair[0]).dataobj, dtype=np.float32), -1, 0)  # (C,X,Y,Z)
     msk = (np.asarray(nib.load(pair[1]).dataobj) > 0).astype(np.float32)[None]
-    x = torch.from_numpy(img)[None]
-    m = torch.from_numpy(msk)[None]
+    x = torch.from_numpy(img)[None].to(device)
+    m = torch.from_numpy(msk)[None].to(device)
     x = torch.nn.functional.interpolate(x, size=size, mode="trilinear")  # shortcut: whole-volume resize, use patches for full-res
     m = torch.nn.functional.interpolate(m, size=size, mode="nearest")
     nz = x[x > 0]
@@ -44,7 +46,7 @@ def evaluate(model, cases, device):
     model.eval()
     with torch.no_grad():
         for x, m in cases:
-            p = (model(x[None].to(device)).argmax(1, keepdim=True) == 1).float().cpu()
+            p = (model(x[None]).argmax(1, keepdim=True) == 1).float()
             dice(p, m[None]); hd(p, m[None])
     return float(dice.aggregate()), float(hd.aggregate())
 
@@ -58,15 +60,15 @@ def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=
     pairs = train + (synth if use_synth else [])
 
     torch.manual_seed(seed); np.random.seed(seed)
-    data = [load(p, size) for p in pairs]
-    test_data = [load(p, size) for p in test]
+    data = [load(p, size, device) for p in pairs]
+    test_data = [load(p, size, device) for p in test]
     model = UNet(3, data[0][0].shape[0], 2, channels=(16, 32, 64, 128), strides=(2, 2, 2), num_res_units=2).to(device)
     opt, loss_fn = torch.optim.Adam(model.parameters(), 1e-3), DiceCELoss(to_onehot_y=True, softmax=True)
     for _ in range(epochs):
         model.train()
         for i in np.random.permutation(len(data)):
             x, m = data[i]
-            opt.zero_grad(); loss_fn(model(x[None].to(device)), m[None].to(device)).backward(); opt.step()
+            opt.zero_grad(); loss_fn(model(x[None]), m[None]).backward(); opt.step()
     return evaluate(model, test_data, device)
 
 
@@ -78,7 +80,10 @@ def main(argv=None):
     a.add_argument("--epochs", type=int, default=100); a.add_argument("--size", type=int, nargs=3, default=[96, 96, 96])
     a.add_argument("--out", default="runs")
     a = a.parse_args(argv)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    if not torch.cuda.is_available():  # GPU only: a silent CPU fallback would take days
+        raise SystemExit("No GPU found. In Colab: Runtime > Change runtime type > GPU, then reconnect and re-run.")
+    device = "cuda"
+    print("training on", torch.cuda.get_device_name(0), flush=True)
     real, synth = load_pairs(a.real), load_pairs(a.synth)
     rows = []
     for frac in a.fractions:
