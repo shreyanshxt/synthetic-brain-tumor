@@ -21,7 +21,11 @@ from synth.train import load_pairs
 def features(img, mask, channel=0, bins=8):
     """Edge sharpness + intensity histogram of the tumor, relative to surrounding tissue."""
     v = img[..., channel] if img.ndim == 4 else img
-    tumor = mask > 0
+    # Crop to the tumor's bounding box (+ margin): the filters below are far too slow on whole volumes.
+    idx = np.argwhere(mask > 0)
+    lo, hi = np.maximum(idx.min(0) - 6, 0), idx.max(0) + 7
+    box = tuple(slice(a, b) for a, b in zip(lo, hi))
+    v, tumor = v[box], mask[box] > 0
     ring = binary_dilation(tumor, iterations=3) & ~tumor
     inner = tumor & ~binary_erosion(tumor, iterations=2)
     grad = np.sqrt(sum(g ** 2 for g in np.gradient(v.astype(np.float32))))
@@ -30,8 +34,19 @@ def features(img, mask, channel=0, bins=8):
     return np.r_[grad[inner].mean() / ref, v[tumor].std() / ref, v[tumor].mean() / ref, hist]
 
 
-def audit(real, synth):
-    X = np.array([features(np.asarray(nib.load(i).dataobj, dtype=np.float32), np.asarray(nib.load(m).dataobj)) for i, m in real + synth])
+def audit(real, synth, max_per_group=40, seed=0):
+    """AUC of a cross-validated classifier; uses at most max_per_group cases per class (loading is the slow part)."""
+    rng = np.random.default_rng(seed)
+    pick = lambda g: [g[i] for i in rng.permutation(len(g))[:max_per_group]]
+    real, synth = pick(real), pick(synth)
+    X = []
+    for k, (i, m) in enumerate(real + synth):
+        img = nib.load(i)
+        v = np.asarray(img.dataobj[..., 0] if len(img.shape) == 4 else img.dataobj, dtype=np.float32)  # first channel only
+        X.append(features(v, np.asarray(nib.load(m).dataobj)))
+        print(f"\rfeatures {k + 1}/{len(real) + len(synth)}", end="", flush=True)
+    print()
+    X = np.array(X)
     y = np.r_[np.zeros(len(real)), np.ones(len(synth))]
     X = (X - X.mean(0)) / (X.std(0) + 1e-8)
     p = cross_val_predict(LogisticRegression(max_iter=1000, class_weight="balanced"), X, y, cv=5, method="predict_proba")[:, 1]
@@ -41,8 +56,9 @@ def audit(real, synth):
 def main(argv=None):
     a = argparse.ArgumentParser()
     a.add_argument("--real", required=True); a.add_argument("--synth", required=True)
+    a.add_argument("--max-per-group", type=int, default=40)
     a = a.parse_args(argv)
-    auc = audit(load_pairs(a.real), load_pairs(a.synth))
+    auc = audit(load_pairs(a.real), load_pairs(a.synth), a.max_per_group)
     print(f"real-vs-synthetic AUC = {auc:.3f}  (0.5 = indistinguishable, 1.0 = trivially separable)")
 
 

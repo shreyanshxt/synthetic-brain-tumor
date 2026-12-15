@@ -66,7 +66,7 @@ Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and t
 ![Tumor Inserted Section 2](sagittal_slice.png)
 ## 🧪 Does it help segmentation? (experiments)
 
-Easiest path: open [`run_experiments.ipynb`](run_experiments.ipynb) in Colab (GPU runtime), set your data paths in one cell and run it top to bottom. It prepares BraTS, generates synthetic cases, runs the audit and the training grid, and plots Dice vs. real-data fraction.
+Easiest path: open [`colab_all_in_one.ipynb`](colab_all_in_one.ipynb) in Colab (GPU runtime), set your data paths in one cell and run it top to bottom. It prepares BraTS, generates synthetic cases, runs the audit and the training grid, and plots Dice vs. real-data fraction.
 
 Multi-channel scans work too: pass a 4D NIfTI `(X, Y, Z, C)` (e.g. T1, T1ce, T2, FLAIR) and set `channel_gains` in the config. All channels share one tumor shape and mask.
 
@@ -115,7 +115,7 @@ synthetic-brain-tumor/
 ├── src/synth/audit.py         # real-vs-synthetic shortcut audit
 ├── configs/tumor.yaml         # tumor parameters and seed
 ├── tests/test_tumor.py        # shape, non-empty mask, determinism, CLI
-├── run_experiments.ipynb      # Colab: prepare data, audit, train, plot
+├── colab_all_in_one.ipynb     # Colab: prepare data, audit, train, plot
 ├── synthetic_tumor.ipynb      # original exploration notebook
 ├── autoencoder_vae_skip_grayscale.ipynb  # 2D VAE experiment
 └── requirements.txt           # pinned dependencies
