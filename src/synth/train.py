@@ -28,18 +28,22 @@ def load_pairs(folder):
     return list(zip(imgs, masks))
 
 
-@lru_cache(maxsize=None)  # each case is read, resized and moved to the GPU once, then reused by every run in the grid
-def load(pair, size, device="cpu"):
-    img = np.asarray(nib.load(pair[0]).dataobj, dtype=np.float32)
-    img = np.moveaxis(img if img.ndim == 4 else img[..., None], -1, 0)  # (C,X,Y,Z); 3D files are single-channel
-    msk = (np.asarray(nib.load(pair[1]).dataobj) > 0).astype(np.float32)[None]
-    x = torch.from_numpy(img)[None].to(device)
-    m = torch.from_numpy(msk)[None].to(device)
+def to_tensors(img, msk, size, device):
+    """img: (C,X,Y,Z) float array, msk: (X,Y,Z) array (>0 = tumor) -> resized, z-scored tensors on the device."""
+    x = torch.from_numpy(np.ascontiguousarray(img, dtype=np.float32))[None].to(device)
+    m = torch.from_numpy((np.asarray(msk) > 0).astype(np.float32))[None, None].to(device)
     x = torch.nn.functional.interpolate(x, size=size, mode="trilinear")  # shortcut: whole-volume resize, use patches for full-res
     m = torch.nn.functional.interpolate(m, size=size, mode="nearest")
     nz = x[x > 0]
     x = (x - nz.mean()) / (nz.std() + 1e-6) if nz.numel() else x  # per-case z-score
     return x[0], m[0]
+
+
+@lru_cache(maxsize=None)  # each case is read, resized and moved to the GPU once, then reused by every run in the grid
+def load(pair, size, device="cpu"):
+    img = np.asarray(nib.load(pair[0]).dataobj, dtype=np.float32)
+    img = np.moveaxis(img if img.ndim == 4 else img[..., None], -1, 0)  # (C,X,Y,Z); 3D files are single-channel
+    return to_tensors(img, nib.load(pair[1]).dataobj, size, device)
 
 
 def evaluate(model, cases, device):
@@ -52,6 +56,18 @@ def evaluate(model, cases, device):
     h = hd.get_buffer().flatten()
     ok = torch.isfinite(h)  # HD95 is infinite when the model predicts nothing: report that rate separately instead of an Infinity mean
     return float(dice.aggregate()), float(h[ok].mean()) if ok.any() else float("nan"), float(1 - ok.float().mean())
+
+
+def fit(data, epochs, device):
+    """Train a small 3D U-Net on a list of (image, mask) tensors."""
+    model = UNet(3, data[0][0].shape[0], 2, channels=(16, 32, 64, 128), strides=(2, 2, 2), num_res_units=2).to(device)
+    opt, loss_fn = torch.optim.Adam(model.parameters(), 1e-3), DiceCELoss(to_onehot_y=True, softmax=True)
+    for _ in range(epochs):
+        model.train()
+        for i in np.random.permutation(len(data)):
+            x, m = data[i]
+            opt.zero_grad(); loss_fn(model(x[None]), m[None]).backward(); opt.step()
+    return model
 
 
 def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None):
@@ -67,14 +83,7 @@ def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=
     torch.manual_seed(seed); np.random.seed(seed)
     data = [load(p, size, device) for p in pairs]
     test_data = [load(p, size, device) for p in test]
-    model = UNet(3, data[0][0].shape[0], 2, channels=(16, 32, 64, 128), strides=(2, 2, 2), num_res_units=2).to(device)
-    opt, loss_fn = torch.optim.Adam(model.parameters(), 1e-3), DiceCELoss(to_onehot_y=True, softmax=True)
-    for _ in range(epochs):
-        model.train()
-        for i in np.random.permutation(len(data)):
-            x, m = data[i]
-            opt.zero_grad(); loss_fn(model(x[None]), m[None]).backward(); opt.step()
-    return evaluate(model, test_data, device)
+    return evaluate(fit(data, epochs, device), test_data, device)
 
 
 def main(argv=None):

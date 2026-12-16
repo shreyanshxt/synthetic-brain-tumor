@@ -126,3 +126,21 @@ def test_negative_gain_darkens_single_channel_tumor():
     core = mask == 3
     assert out[core].mean() < vol[core].mean()
     assert mask.sum() > 0
+
+
+def test_autotune_smoke(tmp_path):
+    """2 trials on phantoms: runs end to end, writes results and a YAML that TumorParams accepts."""
+    import yaml
+    from synth import autotune, train
+    (tmp_path / "healthy").mkdir()
+    nib.save(nib.Nifti1Image(phantom((32, 32, 32)), np.eye(4)), tmp_path / "healthy" / "h.nii.gz")
+    (tmp_path / "real").mkdir()
+    for k in range(12):
+        v = phantom((32, 32, 32))
+        out, mask = insert_tumor(v, seed=k, params=TumorParams(radius_range=(3, 5)))
+        nib.save(nib.Nifti1Image(out[..., None], np.eye(4)), tmp_path / "real" / f"c{k:02d}_img.nii.gz")
+        nib.save(nib.Nifti1Image(mask, np.eye(4)), tmp_path / "real" / f"c{k:02d}_mask.nii.gz")
+    r = autotune.tune(train.load_pairs(tmp_path / "real"), [tmp_path / "healthy" / "h.nii.gz"], 1.0, trials=2, epochs=1,
+                      n_synth=2, size=(32, 32, 32), device="cpu", out=tmp_path / "at")
+    assert len(r["trials"]) == 2 and 0 <= r["test_dice_best_params"] <= 1
+    TumorParams.from_dict(yaml.safe_load((tmp_path / "at" / "best_tumor.yaml").read_text()))

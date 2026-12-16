@@ -10,3 +10,4 @@ torchio==1.2.1
 monai==1.6.2
 torch==2.15.0
 scikit-learn==1.10.0
+optuna==5.1.0
