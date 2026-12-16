@@ -1,0 +1,56 @@
+[
+  {
+    "fraction": 0.1,
+    "synthetic": false,
+    "dice_mean": 0.4071432153383891,
+    "dice_std": 0.017885406510411955,
+    "hd95_mean": 17.540012041727703,
+    "hd95_std": 4.397198654967274,
+    "empty_pred_rate": 0.0
+  },
+  {
+    "fraction": 0.1,
+    "synthetic": true,
+    "dice_mean": 0.30758506059646606,
+    "dice_std": 0.06032840773937391,
+    "hd95_mean": 23.12681706746419,
+    "hd95_std": 4.393367920148963,
+    "empty_pred_rate": 0.0
+  },
+  {
+    "fraction": 0.25,
+    "synthetic": false,
+    "dice_mean": 0.5729511777559916,
+    "dice_std": 0.010851374942261387,
+    "hd95_mean": 10.395847956339518,
+    "hd95_std": 1.474737763846106,
+    "empty_pred_rate": 0.0
+  },
+  {
+    "fraction": 0.25,
+    "synthetic": true,
+    "dice_mean": 0.540289024511973,
+    "dice_std": 0.013637687144608,
+    "hd95_mean": 12.664262771606445,
+    "hd95_std": 0.45580792139045123,
+    "empty_pred_rate": 0.0
+  },
+  {
+    "fraction": 0.5,
+    "synthetic": false,
+    "dice_mean": 0.6518015066782633,
+    "dice_std": 0.02077560016822894,
+    "hd95_mean": 9.277637004852295,
+    "hd95_std": 2.1413673559038866,
+    "empty_pred_rate": 0.0
+  },
+  {
+    "fraction": 0.5,
+    "synthetic": true,
+    "dice_mean": 0.6681225895881653,
+    "dice_std": 0.024016356713977678,
+    "hd95_mean": 7.97675355275472,
+    "hd95_std": 1.4117609711349393,
+    "empty_pred_rate": 0.0
+  }
+]
