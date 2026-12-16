@@ -1,6 +1,6 @@
 """Closed loop: tune the tumor generator's settings so that synthetic data maximises VALIDATION Dice.
 
-Each trial: sample generator params (Optuna TPE) -> make synthetic cases from the healthy scans -> train a
+All arms train for the same number of optimizer steps. Each trial: sample generator params (Optuna TPE) -> make synthetic cases from the healthy scans -> train a
 small U-Net on real + synthetic -> score on a validation split. The next trials use what earlier ones learned.
 The test set is never touched during tuning; at the end the best params are scored once on it, next to
 real-only and the default params. The best params are written as YAML for synth.generate / synth.train.
@@ -62,10 +62,15 @@ def tune(real, healthy_paths, fraction, trials, epochs, n_synth, size, device, s
         assert v.ndim == 3, f"{p}: tune expects single-channel healthy scans"
         healthy.append(v)
 
+    steps = epochs * (len(tr) + n_synth)  # same training budget for every arm, so extra data is not just extra steps
+
     def score(params, eval_on, s):
         torch.manual_seed(s); np.random.seed(s)
         data = tr + (make_synth(healthy, params, n_synth, 1000 * s, size, device) if params else [])
-        return evaluate(fit(data, epochs, device), eval_on, device)
+        return evaluate(fit(data, epochs, device, steps=steps), eval_on, device)
+
+    def test_score(params):  # mean over 3 seeds: single runs are too noisy to compare arms
+        return float(np.mean([score(params, te, seed + k)[0] for k in range(3)]))
 
     base_val = score(None, va, seed)[0]
     print(f"validation Dice, real only: {base_val:.4f}", flush=True)
@@ -74,8 +79,8 @@ def tune(real, healthy_paths, fraction, trials, epochs, n_synth, size, device, s
     best = sample_params(optuna.trial.FixedTrial(study.best_params))
     result = dict(
         val_dice_real_only=base_val, val_dice_best=study.best_value, best_params=study.best_params,
-        test_dice_real_only=score(None, te, seed)[0], test_dice_default_params=score(TumorParams(channel_gains=(1.0,)), te, seed)[0],
-        test_dice_best_params=score(best, te, seed)[0],
+        test_dice_real_only=test_score(None), test_dice_default_params=test_score(TumorParams(channel_gains=(1.0,))),
+        test_dice_best_params=test_score(best), train_steps=steps,
         trials=[dict(params=t.params, val_dice=t.value) for t in study.trials],
     )
     out = Path(out); out.mkdir(parents=True, exist_ok=True)

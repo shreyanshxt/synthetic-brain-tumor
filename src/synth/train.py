@@ -58,15 +58,22 @@ def evaluate(model, cases, device):
     return float(dice.aggregate()), float(h[ok].mean()) if ok.any() else float("nan"), float(1 - ok.float().mean())
 
 
-def fit(data, epochs, device):
-    """Train a small 3D U-Net on a list of (image, mask) tensors."""
+def fit(data, epochs, device, steps=None):
+    """Train a small 3D U-Net on a list of (image, mask) tensors.
+
+    steps: if given, train for exactly this many optimizer steps (cycling through the data) instead of `epochs`,
+    so runs with different amounts of data get the same training budget.
+    """
     model = UNet(3, data[0][0].shape[0], 2, channels=(16, 32, 64, 128), strides=(2, 2, 2), num_res_units=2).to(device)
     opt, loss_fn = torch.optim.Adam(model.parameters(), 1e-3), DiceCELoss(to_onehot_y=True, softmax=True)
-    for _ in range(epochs):
-        model.train()
-        for i in np.random.permutation(len(data)):
-            x, m = data[i]
-            opt.zero_grad(); loss_fn(model(x[None]), m[None]).backward(); opt.step()
+    total = steps or epochs * len(data)
+    order = []
+    model.train()
+    for _ in range(total):
+        if not order:
+            order = list(np.random.permutation(len(data)))
+        x, m = data[order.pop()]
+        opt.zero_grad(); loss_fn(model(x[None]), m[None]).backward(); opt.step()
     return model
 
 
