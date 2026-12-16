@@ -144,3 +144,26 @@ def test_autotune_smoke(tmp_path):
                       n_synth=2, size=(32, 32, 32), device="cpu", out=tmp_path / "at")
     assert len(r["trials"]) == 2 and 0 <= r["test_dice_best_params"] <= 1
     TumorParams.from_dict(yaml.safe_load((tmp_path / "at" / "best_tumor.yaml").read_text()))
+
+
+def test_shape_bank_round_trip(tmp_path):
+    """A bank fitted from masks reproduces their irregular shape; the ellipsoid mode still works."""
+    from synth.shapes import fit_bank, radial_maps, sh_basis
+    rng = np.random.default_rng(0)
+    from scipy.ndimage import gaussian_filter
+    blob = gaussian_filter(rng.standard_normal((48, 48, 48)), 4)
+    grid = np.ogrid[:48, :48, :48]
+    lumpy = (sum((g - 24.0) ** 2 for g in grid) ** 0.5 + 60 * blob) < 14
+    mask = np.where(lumpy, 3, 0).astype(np.uint8)
+    nib.save(nib.Nifti1Image(mask, np.eye(4)), tmp_path / "a_mask.nii.gz")
+    radii, dirs = radial_maps(mask)
+    assert radii[1].std() / radii[1].mean() > 0.05  # not a sphere
+    fit = sh_basis(dirs) @ np.linalg.lstsq(sh_basis(dirs), radii[1], rcond=None)[0]
+    assert np.abs(fit - radii[1]).mean() < 0.15 * radii[1].mean()
+    coefs, _ = fit_bank([tmp_path / "a_mask.nii.gz"])
+    np.savez(tmp_path / "bank.npz", coefs=coefs)
+    vol = phantom()
+    out, m = insert_tumor(vol, seed=1, params=TumorParams(shape_bank=str(tmp_path / "bank.npz"), radius_range=(6, 8)))
+    assert (m == 3).sum() > 0 and out[m == 3].mean() > vol[m == 3].mean()
+    old = insert_tumor(vol, seed=1, params=TumorParams(shape_bank=""))[1]
+    assert set(np.unique(old)) == {0, 1, 2, 3}

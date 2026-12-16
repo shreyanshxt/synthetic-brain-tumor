@@ -60,6 +60,22 @@ new_volume, mask = insert_tumor(volume, seed=42, params=TumorParams(radius_range
 
 Each scan gets 1 to 3 tumors (configurable), each with a necrotic core, an enhancing rim and surrounding edema. Masks use BraTS labels: 0 background, 1 necrotic core, 2 edema, 3 enhancing tumor; whole tumor is `mask > 0`.
 
+### Tumor shapes learned from real tumors
+
+Tumors are not spheres, so shapes come from real ones instead of ellipsoids. [`synth/shapes.py`](src/synth/shapes.py) takes each real tumor mask, measures from its centre how far each layer (necrotic core, tumor core, edema) reaches in every direction, and splits that radial map into frequencies with spherical harmonics (low degrees = overall size and elongation, high degrees = lobes and spikes). A new tumor starts from a randomly rotated real tumor, replaces part of its frequencies with fresh random ones that carry the same power per frequency as real tumors (`shape_novelty`), and is painted back into the scan layer by layer.
+
+The bundled bank (`src/synth/shape_bank.npz`) was fitted on the 482 usable training masks of the Medical Segmentation Decathlon brain tumour task (BraTS 2016/2017 data, CC BY-SA 4.0). Its non-enhancing label is used as the necrotic core. On a voxel sphericity measure (1.0 = sphere), real tumor cores score a median 0.42, the old noisy ellipsoids 0.66 and the learned shapes 0.46.
+
+![Real vs. old vs. learned tumor shapes](results/tumor_shapes.png)
+
+Fit your own bank on BraTS 2021 masks and point the config at it:
+
+```bash
+PYTHONPATH=src python -m synth.shapes --masks data/real --out my_bank.npz   # then shape_bank: my_bank.npz
+```
+
+Set `shape_bank: ""` to get the old ellipsoid shapes back.
+
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
 ![Tumor Inserted](axial_slice.png)

@@ -8,6 +8,8 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, gaussian_filter, label
 
+from synth.shapes import layer_masks, load_bank, sample_shape
+
 
 @dataclass
 class TumorParams:
@@ -25,6 +27,8 @@ class TumorParams:
     necrosis_intensity: float = -0.2    # necrotic core change, fraction of the brain's 99th percentile
     edema_extent: float = 0.6           # edema reaches this fraction beyond the tumor radius; 0 = none
     edema_intensity: float = 0.3        # edema change, as a fraction of the tumor's intensity
+    shape_bank: str = "default"         # tumor shapes learned from real masks (synth.shapes); "" = noisy ellipsoids
+    shape_novelty: float = 0.5          # 0 = a rotated real tumor shape, 1 = all-new shape with real tumors' frequencies
 
     @classmethod
     def from_dict(cls, d):
@@ -79,24 +83,35 @@ def insert_tumor(volume, seed, params=None):
     scale = np.percentile(volume[brain], 99)
     grid = np.ogrid[tuple(slice(0, s) for s in volume.shape)]
 
+    bank = load_bank(params.shape_bank) if params.shape_bank else None
     labels = np.zeros(volume.shape, np.uint8)
     delta = np.zeros(volume.shape, np.float32)
     for _ in range(rng.integers(params.tumors_per_scan[0], params.tumors_per_scan[1] + 1)):
-        radii = rng.uniform(*params.radius_range, size=3)
+        if bank is not None:  # real tumor shape: radius range sets the core's mean radius
+            shape_radii = sample_shape(rng, bank, rng.uniform(*params.radius_range), params.shape_novelty)
+            reach = shape_radii[1 if params.edema_extent <= 0 else 2].max()
+        else:
+            radii = rng.uniform(*params.radius_range, size=3)
+            reach = radii.max()
 
-        # Centre must sit inside the brain, at least one max radius away from its edge.
-        inner = binary_erosion(brain, iterations=int(np.ceil(radii.max())) + params.margin)
+        # Centre must sit inside the brain, at least the tumor's reach away from its edge.
+        inner = binary_erosion(brain, iterations=int(np.ceil(reach)) + params.margin)
         candidates = np.argwhere(inner if inner.any() else brain)
         centre = candidates[rng.integers(len(candidates))]
 
-        # Ellipsoid distance field (1 at the tumor surface), perturbed by smooth noise for an irregular boundary.
-        dist = sum(((g - c) / r) ** 2 for g, c, r in zip(grid, centre, radii))
-        noise = gaussian_filter(rng.standard_normal(volume.shape).astype(np.float32), sigma=radii.mean() / 2)
-        dist = dist + params.irregularity * noise / (np.abs(noise).max() + 1e-8)
-
-        tumor = (dist <= 1.0) & brain
-        necrosis = tumor & (dist <= params.necrosis_fraction ** 2) & (params.necrosis_fraction > 0)
-        edema = (dist <= (1 + params.edema_extent) ** 2) & brain & ~tumor if params.edema_extent > 0 else np.zeros_like(tumor)
+        if bank is not None:
+            nec, core, whole = layer_masks(volume.shape, centre, shape_radii)
+            tumor = core & brain
+            necrosis = tumor & nec & (params.necrosis_fraction > 0)
+            edema = whole & brain & ~tumor if params.edema_extent > 0 else np.zeros_like(tumor)
+        else:
+            # Ellipsoid distance field (1 at the tumor surface), perturbed by smooth noise for an irregular boundary.
+            dist = sum(((g - c) / r) ** 2 for g, c, r in zip(grid, centre, radii))
+            noise = gaussian_filter(rng.standard_normal(volume.shape).astype(np.float32), sigma=radii.mean() / 2)
+            dist = dist + params.irregularity * noise / (np.abs(noise).max() + 1e-8)
+            tumor = (dist <= 1.0) & brain
+            necrosis = tumor & (dist <= params.necrosis_fraction ** 2) & (params.necrosis_fraction > 0)
+            edema = (dist <= (1 + params.edema_extent) ** 2) & brain & ~tumor if params.edema_extent > 0 else np.zeros_like(tumor)
         intensity = rng.uniform(*params.intensity_range) * scale
 
         lab = np.zeros(volume.shape, np.uint8)

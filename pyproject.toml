@@ -8,5 +8,8 @@ dependencies = ["numpy", "scipy", "nibabel", "pyyaml"]
 requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools.package-data]
+synth = ["shape_bank.npz"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
