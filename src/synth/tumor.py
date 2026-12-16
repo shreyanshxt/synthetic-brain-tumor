@@ -71,6 +71,8 @@ def insert_tumor(volume, seed, params=None):
     if volume.ndim != 3:
         raise ValueError(f"expected a 3D or 4D volume, got shape {volume.shape}")
 
+    if params.channel_gains:  # single-channel input: the first gain applies (negative = darker tumor, as on native T1)
+        params = replace(params, gain=params.channel_gains[0], channel_gains=())
     brain = brain_mask(volume if params.brain_ref is None else params.brain_ref, params.brain_threshold)
     if not brain.any():
         raise ValueError("no brain voxels found; check brain_threshold")

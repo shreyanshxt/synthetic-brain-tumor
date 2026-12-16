@@ -85,8 +85,8 @@ def test_train_and_audit_smoke(tmp_path):
             main(["--input", str(src), "--n", "1", "--out", str(tmp_path / name), "--seed", str(seed + k)])
     # generate wrote <name>k_synth000_*; train/audit only need the *_img / *_mask pattern
     real, synth = train.load_pairs(tmp_path / "real"), train.load_pairs(tmp_path / "synth")
-    d, h = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
-    assert 0 <= d <= 1
+    d, h, e = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
+    assert 0 <= d <= 1 and 0 <= e <= 1
     assert 0 <= audit.audit(real, synth) <= 1
 
 
@@ -118,3 +118,29 @@ def test_register_to_reference_and_single_channel_flow(tmp_path):
     pair = (tmp_path / "s" / "o_synth000_img.nii.gz", tmp_path / "s" / "o_synth000_mask.nii.gz")
     x, m = train.load(pair, (32, 32, 32))
     assert x.shape == (1, 32, 32, 32) and m.shape == (1, 32, 32, 32)
+
+
+def test_negative_gain_darkens_single_channel_tumor():
+    vol = phantom()
+    out, mask = insert_tumor(vol, seed=3, params=TumorParams(channel_gains=(-0.5,)))
+    core = mask == 3
+    assert out[core].mean() < vol[core].mean()
+    assert mask.sum() > 0
+
+
+def test_autotune_smoke(tmp_path):
+    """2 trials on phantoms: runs end to end, writes results and a YAML that TumorParams accepts."""
+    import yaml
+    from synth import autotune, train
+    (tmp_path / "healthy").mkdir()
+    nib.save(nib.Nifti1Image(phantom((32, 32, 32)), np.eye(4)), tmp_path / "healthy" / "h.nii.gz")
+    (tmp_path / "real").mkdir()
+    for k in range(12):
+        v = phantom((32, 32, 32))
+        out, mask = insert_tumor(v, seed=k, params=TumorParams(radius_range=(3, 5)))
+        nib.save(nib.Nifti1Image(out[..., None], np.eye(4)), tmp_path / "real" / f"c{k:02d}_img.nii.gz")
+        nib.save(nib.Nifti1Image(mask, np.eye(4)), tmp_path / "real" / f"c{k:02d}_mask.nii.gz")
+    r = autotune.tune(train.load_pairs(tmp_path / "real"), [tmp_path / "healthy" / "h.nii.gz"], 1.0, trials=2, epochs=1,
+                      n_synth=2, size=(32, 32, 32), device="cpu", out=tmp_path / "at")
+    assert len(r["trials"]) == 2 and 0 <= r["test_dice_best_params"] <= 1
+    TumorParams.from_dict(yaml.safe_load((tmp_path / "at" / "best_tumor.yaml").read_text()))
