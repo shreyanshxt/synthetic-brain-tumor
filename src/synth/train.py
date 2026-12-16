@@ -30,7 +30,8 @@ def load_pairs(folder):
 
 @lru_cache(maxsize=None)  # each case is read, resized and moved to the GPU once, then reused by every run in the grid
 def load(pair, size, device="cpu"):
-    img = np.moveaxis(np.asarray(nib.load(pair[0]).dataobj, dtype=np.float32), -1, 0)  # (C,X,Y,Z)
+    img = np.asarray(nib.load(pair[0]).dataobj, dtype=np.float32)
+    img = np.moveaxis(img if img.ndim == 4 else img[..., None], -1, 0)  # (C,X,Y,Z); 3D files are single-channel
     msk = (np.asarray(nib.load(pair[1]).dataobj) > 0).astype(np.float32)[None]
     x = torch.from_numpy(img)[None].to(device)
     m = torch.from_numpy(msk)[None].to(device)

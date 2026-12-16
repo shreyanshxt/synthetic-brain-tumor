@@ -100,3 +100,21 @@ def test_prepare_brats(tmp_path):
     assert prepare(tmp_path / "brats", tmp_path / "real") == 1
     assert nib.load(tmp_path / "real" / "BraTS2021_00000_img.nii.gz").shape == (16, 16, 16, 4)
     assert (tmp_path / "real" / "BraTS2021_00000_mask.nii.gz").exists()
+
+
+def test_register_to_reference_and_single_channel_flow(tmp_path):
+    from scipy.ndimage import shift
+    from synth import train
+    from synth.prepare_ixi import register_to_reference
+    ref = nib.Nifti1Image(phantom((48, 48, 48)), np.eye(4))
+    moving = shift(phantom((48, 48, 48)), (3, -2, 2), order=1)  # same brain, offset
+    nib.save(nib.Nifti1Image(moving, np.eye(4)), tmp_path / "m.nii.gz")
+    out = register_to_reference(tmp_path / "m.nii.gz", ref, tmp_path / "o.nii.gz")
+    assert out.shape == (48, 48, 48)
+    ref_d = ref.get_fdata()
+    assert np.corrcoef(out.ravel(), ref_d.ravel())[0, 1] > np.corrcoef(moving.ravel(), ref_d.ravel())[0, 1]
+    # a 3D (single-channel) file loads as (1, X, Y, Z)
+    main(["--input", str(tmp_path / "o.nii.gz"), "--n", "1", "--out", str(tmp_path / "s"), "--seed", "1"])
+    pair = (tmp_path / "s" / "o_synth000_img.nii.gz", tmp_path / "s" / "o_synth000_mask.nii.gz")
+    x, m = train.load(pair, (32, 32, 32))
+    assert x.shape == (1, 32, 32, 32) and m.shape == (1, 32, 32, 32)

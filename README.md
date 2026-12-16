@@ -107,6 +107,8 @@ Caveats before drawing conclusions:
 - Volumes are resized to 96³ and the U-Net is small, so absolute Dice is low.
 - The real-vs-synthetic audit (`synth.audit`) has not been run on this setup yet.
 
+**Healthy scans matter:** BraTS is skull-stripped and co-registered, so healthy scans from other datasets (e.g. IXI) must be brought into the same space first: `python -m synth.prepare_ixi` skull-strips with HD-BET and registers onto a BraTS reference. Use one modality (T1 or T2), and the same channel for the real data (`prepare_brats --channels t1`).
+
 Next experiments: cap synthetic cases relative to real ones (`--synth-ratio`), use several healthy scans, and pretrain on synthetic then fine-tune on real.
 
 ## 🧱 Pipeline Architecture
@@ -134,6 +136,7 @@ synthetic-brain-tumor/
 ├── src/synth/tumor.py         # insert_tumor(volume, seed, params) -> (volume, mask)
 ├── src/synth/generate.py      # CLI: python -m synth.generate
 ├── src/synth/prepare_brats.py # BraTS folders -> *_img / *_mask NIfTI pairs
+├── src/synth/prepare_ixi.py   # IXI scans -> skull-stripped, BraTS-grid healthy scans (HD-BET + ANTs)
 ├── src/synth/train.py         # real-only vs real+synthetic 3D U-Net grid (MONAI)
 ├── src/synth/audit.py         # real-vs-synthetic shortcut audit
 ├── configs/tumor.yaml         # tumor parameters and seed
