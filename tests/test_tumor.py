@@ -85,8 +85,8 @@ def test_train_and_audit_smoke(tmp_path):
             main(["--input", str(src), "--n", "1", "--out", str(tmp_path / name), "--seed", str(seed + k)])
     # generate wrote <name>k_synth000_*; train/audit only need the *_img / *_mask pattern
     real, synth = train.load_pairs(tmp_path / "real"), train.load_pairs(tmp_path / "synth")
-    d, h = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
-    assert 0 <= d <= 1
+    d, h, e = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
+    assert 0 <= d <= 1 and 0 <= e <= 1
     assert 0 <= audit.audit(real, synth) <= 1
 
 
@@ -118,3 +118,11 @@ def test_register_to_reference_and_single_channel_flow(tmp_path):
     pair = (tmp_path / "s" / "o_synth000_img.nii.gz", tmp_path / "s" / "o_synth000_mask.nii.gz")
     x, m = train.load(pair, (32, 32, 32))
     assert x.shape == (1, 32, 32, 32) and m.shape == (1, 32, 32, 32)
+
+
+def test_negative_gain_darkens_single_channel_tumor():
+    vol = phantom()
+    out, mask = insert_tumor(vol, seed=3, params=TumorParams(channel_gains=(-0.5,)))
+    core = mask == 3
+    assert out[core].mean() < vol[core].mean()
+    assert mask.sum() > 0

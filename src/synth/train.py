@@ -49,7 +49,9 @@ def evaluate(model, cases, device):
         for x, m in cases:
             p = (model(x[None]).argmax(1, keepdim=True) == 1).float()
             dice(p, m[None]); hd(p, m[None])
-    return float(dice.aggregate()), float(hd.aggregate())
+    h = hd.get_buffer().flatten()
+    ok = torch.isfinite(h)  # HD95 is infinite when the model predicts nothing: report that rate separately instead of an Infinity mean
+    return float(dice.aggregate()), float(h[ok].mean()) if ok.any() else float("nan"), float(1 - ok.float().mean())
 
 
 def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None):
@@ -93,8 +95,8 @@ def main(argv=None):
     for frac in a.fractions:
         for use in (False, True):
             ds = [run(real, synth, frac, use, s, a.epochs, tuple(a.size), device, synth_ratio=a.synth_ratio) for s in a.seeds]
-            d, h = np.array(ds).T
-            rows.append(dict(fraction=frac, synthetic=use, dice_mean=d.mean(), dice_std=d.std(), hd95_mean=h.mean(), hd95_std=h.std()))
+            d, h, e = np.array(ds).T
+            rows.append(dict(fraction=frac, synthetic=use, dice_mean=d.mean(), dice_std=d.std(), hd95_mean=np.nanmean(h), hd95_std=np.nanstd(h), empty_pred_rate=e.mean()))
             print(rows[-1], flush=True)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / "results.json").write_text(json.dumps(rows, indent=2))
