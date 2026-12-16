@@ -51,12 +51,14 @@ def evaluate(model, cases, device):
     return float(dice.aggregate()), float(hd.aggregate())
 
 
-def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2):
+def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None):
     rng = random.Random(0)  # fixed split across all runs, so every run shares one test set
     real = real[:]; rng.shuffle(real)
     n_test = max(1, int(len(real) * test_frac))
     test, train = real[:n_test], real[n_test:]
     train = random.Random(seed).sample(train, max(1, int(len(train) * fraction)))
+    if use_synth and synth_ratio is not None:  # cap synthetic cases at synth_ratio x the real training cases
+        synth = random.Random(seed).sample(synth, min(len(synth), max(1, int(synth_ratio * len(train)))))
     pairs = train + (synth if use_synth else [])
 
     torch.manual_seed(seed); np.random.seed(seed)
@@ -78,6 +80,7 @@ def main(argv=None):
     a.add_argument("--fractions", type=float, nargs="+", default=[0.1, 0.25, 0.5])
     a.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     a.add_argument("--epochs", type=int, default=100); a.add_argument("--size", type=int, nargs=3, default=[96, 96, 96])
+    a.add_argument("--synth-ratio", type=float, default=None, help="max synthetic cases as a multiple of real training cases (default: use all)")
     a.add_argument("--out", default="runs")
     a = a.parse_args(argv)
     if not torch.cuda.is_available():  # GPU only: a silent CPU fallback would take days
@@ -88,7 +91,7 @@ def main(argv=None):
     rows = []
     for frac in a.fractions:
         for use in (False, True):
-            ds = [run(real, synth, frac, use, s, a.epochs, tuple(a.size), device) for s in a.seeds]
+            ds = [run(real, synth, frac, use, s, a.epochs, tuple(a.size), device, synth_ratio=a.synth_ratio) for s in a.seeds]
             d, h = np.array(ds).T
             rows.append(dict(fraction=frac, synthetic=use, dice_mean=d.mean(), dice_std=d.std(), hd95_mean=h.mean(), hd95_std=h.std()))
             print(rows[-1], flush=True)
