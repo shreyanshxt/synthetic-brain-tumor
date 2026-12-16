@@ -86,6 +86,31 @@ PYTHONPATH=src python -m synth.audit --real data/real --synth data/synth
 
 `data/real` holds BraTS cases in the same `*_img.nii.gz` / `*_mask.nii.gz` layout. Results (Dice, HD95 per run) go to `runs/results.json`. **No results are reported yet:** the training and audit code is smoke-tested on phantoms only.
 
+## 📊 Results so far (run 1, preliminary, negative)
+
+3D U-Net, whole-tumor segmentation, 100 BraTS-format cases (20% held out by patient), 3 seeds, 100 synthetic cases generated from **one** healthy scan. Mean ± std over seeds.
+
+| Real data used | Dice, real only | Dice, real + synthetic | HD95 (voxels), real only | HD95, real + synthetic |
+|---|---|---|---|---|
+| 10% | **0.427 ± 0.007** | 0.228 ± 0.074 | **19.0 ± 4.7** | 24.9 ± 1.2 |
+| 25% | **0.574 ± 0.014** | 0.538 ± 0.034 | **12.3 ± 1.3** | 16.1 ± 3.6 |
+| 50% | **0.634 ± 0.030** | 0.595 ± 0.042 | **7.7 ± 1.9** | 13.7 ± 3.6 |
+
+![Dice vs. real-data fraction](results/dice_vs_fraction_run1.png)
+
+**In this run, adding synthetic cases made segmentation worse at every fraction**, most at 10% real data, where 100 synthetic cases outnumbered about 8 real ones. Raw numbers: [`results/results_run1.json`](results/results_run1.json).
+
+Caveats before drawing conclusions:
+- All synthetic cases share the anatomy of one healthy scan, so the model sees a single brain 100 times.
+- The healthy scan used for this run has not been verified as tumor-free.
+- The test set is about 20 cases and each point is 3 seeds.
+- Volumes are resized to 96³ and the U-Net is small, so absolute Dice is low.
+- The real-vs-synthetic audit (`synth.audit`) has not been run on this setup yet.
+
+**Healthy scans matter:** BraTS is skull-stripped and co-registered, so healthy scans from other datasets (e.g. IXI) must be brought into the same space first: `python -m synth.prepare_ixi` skull-strips with HD-BET and registers onto a BraTS reference. Use one modality (T1 or T2), and the same channel for the real data (`prepare_brats --channels t1`).
+
+Next experiments: cap synthetic cases relative to real ones (`--synth-ratio`), use several healthy scans, and pretrain on synthetic then fine-tune on real.
+
 ## 🧱 Pipeline Architecture
 
 ```text
@@ -111,6 +136,7 @@ synthetic-brain-tumor/
 ├── src/synth/tumor.py         # insert_tumor(volume, seed, params) -> (volume, mask)
 ├── src/synth/generate.py      # CLI: python -m synth.generate
 ├── src/synth/prepare_brats.py # BraTS folders -> *_img / *_mask NIfTI pairs
+├── src/synth/prepare_ixi.py   # IXI scans -> skull-stripped, BraTS-grid healthy scans (HD-BET + ANTs)
 ├── src/synth/train.py         # real-only vs real+synthetic 3D U-Net grid (MONAI)
 ├── src/synth/audit.py         # real-vs-synthetic shortcut audit
 ├── configs/tumor.yaml         # tumor parameters and seed
