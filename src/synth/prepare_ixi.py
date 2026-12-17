@@ -4,7 +4,7 @@ For each input scan: (1) skull-strip with HD-BET, (2) affine-register to a BraTS
 same modality, which also resamples it to the BraTS grid (240x240x155, 1 mm). The output is a single-channel
 volume, so run the real data with the same channel:
 
-  pip install hd-bet antspyx
+  pip install hd-bet antspyx   # weights: see synth.hdbet_weights (installed automatically)
   python -m synth.prepare_ixi --input IXI-T1/ --reference data/real/BraTS_case_img.nii.gz --ref-channel 0 --out data/healthy/
   python -m synth.prepare_brats ... --channels t1        # real data: same single channel
   python -m synth.generate --input data/healthy/IXI002-Guys-0828-T1.nii.gz --n 100 --out data/synth ...
@@ -20,6 +20,8 @@ from pathlib import Path
 import ants
 import nibabel as nib
 import numpy as np
+
+from synth.hdbet_weights import ensure_weights
 
 
 def register_to_reference(moving_path, ref_img, out_path):
@@ -58,6 +60,7 @@ def main(argv=None):
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     ref = load_reference(a.reference, a.ref_channel)
+    ensure_weights()  # hd-bet's own download is Zenodo-only and often gets 403 on Colab
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
