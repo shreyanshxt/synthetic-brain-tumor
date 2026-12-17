@@ -76,6 +76,10 @@ PYTHONPATH=src python -m synth.shapes --masks data/real --out my_bank.npz   # th
 
 Set `shape_bank: ""` to get the old ellipsoid shapes back.
 
+To see how this works on one tumor (boundary and frequency heatmaps of a real tumor and its replica, power per degree, and similarity scores), run `PYTHONPATH=src python -m synth.freq_demo`:
+
+![Frequencies of one real tumor and its synthetic replica](results/frequency_demo.png)
+
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
 ![Tumor Inserted](axial_slice.png)
