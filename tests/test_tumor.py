@@ -167,3 +167,13 @@ def test_shape_bank_round_trip(tmp_path):
     assert (m == 3).sum() > 0 and out[m == 3].mean() > vol[m == 3].mean()
     old = insert_tumor(vol, seed=1, params=TumorParams(shape_bank=""))[1]
     assert set(np.unique(old)) == {0, 1, 2, 3}
+
+
+def test_freq_demo_scores():
+    from synth.freq_demo import replicate, spectrum_similarity
+    from synth.shapes import load_bank
+    bank = load_bank("default").astype(np.float64)
+    rng = np.random.default_rng(0)
+    assert np.allclose(replicate(bank[0], bank, 0.0, rng), bank[0])  # novelty 0 = the real tumor
+    assert abs(spectrum_similarity(bank[0], bank[0]) - 1) < 1e-9
+    assert 0 < spectrum_similarity(bank[0], replicate(bank[0], bank, 1.0, rng)) < 1
