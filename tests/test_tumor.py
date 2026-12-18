@@ -177,3 +177,14 @@ def test_freq_demo_scores():
     assert np.allclose(replicate(bank[0], bank, 0.0, rng), bank[0])  # novelty 0 = the real tumor
     assert abs(spectrum_similarity(bank[0], bank[0]) - 1) < 1e-9
     assert 0 < spectrum_similarity(bank[0], replicate(bank[0], bank, 1.0, rng)) < 1
+
+
+def test_shape_degrees_band():
+    """Low band (size/elongation) gives smoother boundaries than the high band (lobes)."""
+    from synth.shapes import load_bank, sample_shape
+    bank = load_bank("default")
+    rough = lambda d: np.mean([np.abs(np.diff(sample_shape(np.random.default_rng(s), bank, 10, 0.5, d)[1], axis=1)).mean()
+                               for s in range(8)])
+    assert rough((1, 2)) < rough((3, 10))
+    vol = phantom()
+    assert insert_tumor(vol, seed=0, params=TumorParams(shape_degrees=(3, 10)))[1].any()
