@@ -98,14 +98,25 @@ def load_bank(path):
         return z["coefs"]
 
 
-def sample_shape(rng, bank, mean_radius, novelty):
-    """Radius lookup grids (3, *GRID) in voxels for a new shape, and the polar/azimuth grid axes."""
-    coefs = bank[rng.integers(len(bank))].astype(np.float64)
+def renew(coefs, bank, novelty, rng, band=()):
+    """Mix a tumor's SH coefficients with fresh random ones that carry the bank's power at every degree.
+
+    band: (lo, hi) inclusive degrees to renew; empty = every degree from 1 up. Degree 0 (size) is always kept,
+    and so is every degree outside the band, so band=(1, 3) changes only coarse shape and (7, 10) only fine lobes.
+    """
     deg = degree_of_coef(int(np.sqrt(coefs.shape[1])) - 1)
-    # Per-degree power of the whole bank, so the new coefficients carry the frequencies of real tumors.
     power = np.stack([(bank[:, :, deg == l] ** 2).mean((0, 2)) for l in range(deg.max() + 1)], 1)[:, deg]
     fresh = rng.standard_normal(coefs.shape) * np.sqrt(power)
-    mix = np.where(deg > 0, np.sqrt(1 - novelty) * coefs + np.sqrt(novelty) * fresh, coefs)
+    lo, hi = band or (1, deg.max())
+    sel = (deg >= max(lo, 1)) & (deg <= hi)
+    return np.where(sel, np.sqrt(1 - novelty) * coefs + np.sqrt(novelty) * fresh, coefs)
+
+
+def sample_shape(rng, bank, mean_radius, novelty, band=()):
+    """Radius lookup grids (3, *GRID) in voxels for a new shape (see renew for novelty and band)."""
+    coefs = bank[rng.integers(len(bank))].astype(np.float64)
+    deg = degree_of_coef(int(np.sqrt(coefs.shape[1])) - 1)
+    mix = renew(coefs, bank, novelty, rng, band)
 
     polar, azim = np.linspace(0, np.pi, GRID[0]), np.linspace(-np.pi, np.pi, GRID[1])
     p, a = np.meshgrid(polar, azim, indexing="ij")

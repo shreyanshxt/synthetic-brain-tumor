@@ -177,3 +177,53 @@ def test_freq_demo_scores():
     assert np.allclose(replicate(bank[0], bank, 0.0, rng), bank[0])  # novelty 0 = the real tumor
     assert abs(spectrum_similarity(bank[0], bank[0]) - 1) < 1e-9
     assert 0 < spectrum_similarity(bank[0], replicate(bank[0], bank, 1.0, rng)) < 1
+
+
+def test_novelty_band_renews_only_that_band():
+    from synth.shapes import degree_of_coef, load_bank, renew
+    bank = load_bank("default").astype(np.float64)
+    deg = degree_of_coef(int(np.sqrt(bank.shape[2])) - 1)
+    new = renew(bank[0], bank, 1.0, np.random.default_rng(0), band=(4, 6))
+    inside = (deg >= 4) & (deg <= 6)
+    assert np.array_equal(new[:, ~inside], bank[0][:, ~inside])
+    assert not np.allclose(new[:, inside], bank[0][:, inside])
+
+
+def test_texture_bank_sets_real_levels_and_band(tmp_path):
+    """Fit appearance from 'real' tumors that are darker than tissue, then insert with it."""
+    from synth.texture import fit_texture, load_texture, radial_k, random_texture
+    pairs = []
+    for k in range(3):
+        v = phantom((40, 40, 40))
+        out, mask = insert_tumor(v, seed=k, params=TumorParams(radius_range=(5, 7), channel_gains=(-0.5,)))
+        mask[mask == 3] = 4  # BraTS 2021 enhancing label
+        nib.save(nib.Nifti1Image(out, np.eye(4)), tmp_path / f"c{k}_img.nii.gz")
+        nib.save(nib.Nifti1Image(mask, np.eye(4)), tmp_path / f"c{k}_mask.nii.gz")
+        pairs.append((tmp_path / f"c{k}_img.nii.gz", tmp_path / f"c{k}_mask.nii.gz"))
+    bank = fit_texture(pairs)
+    assert bank["shift"][2] < 0 and abs(bank["power"].sum() - 1) < 1e-6
+    np.savez(tmp_path / "tex.npz", **bank)
+    vol = phantom()
+    p = TumorParams(texture_bank=str(tmp_path / "tex.npz"), radius_range=(6, 8))
+    out, mask = insert_tumor(vol, seed=1, params=p)
+    assert out[mask == 3].mean() < vol[mask == 3].mean()  # real tumors were darker, so synthetic ones are too
+    assert np.array_equal(mask, insert_tumor(vol, seed=1, params=TumorParams(radius_range=(6, 8)))[1])  # texture does not change the geometry
+    tex = load_texture(tmp_path / "tex.npz")
+    tex["power"] = np.ones_like(tex["power"])  # flat spectrum, so both bands have power
+    k = radial_k((32, 32, 32))
+    for band in ((0.0, 0.1), (0.3, 0.5)):
+        f = np.abs(np.fft.rfftn(random_texture(np.random.default_rng(0), (32, 32, 32), tex, band))) ** 2
+        assert f[(k < band[0]) | (k > band[1])].sum() < 1e-6 * f.sum()
+
+
+def test_train_patch_and_pretrain_smoke(tmp_path):
+    from synth import train
+    for name, seed in (("real", 100), ("synth", 0)):
+        for k in range(5):
+            src = tmp_path / f"{name}{k}.nii.gz"
+            nib.save(nib.Nifti1Image(phantom((32, 32, 32)), np.eye(4)), src)
+            main(["--input", str(src), "--n", "1", "--out", str(tmp_path / name), "--seed", str(seed + k)])
+    real, synth = train.load_pairs(tmp_path / "real"), train.load_pairs(tmp_path / "synth")
+    for arm in ("pretrain", "mix"):
+        d, h, e = train.run(real, synth, 1.0, arm, seed=0, epochs=1, size=(32, 32, 32), device="cpu", patch=(16, 16, 16), steps=2)
+        assert 0 <= d <= 1 and 0 <= e <= 1
