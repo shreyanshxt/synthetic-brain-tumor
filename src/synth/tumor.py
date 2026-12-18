@@ -29,6 +29,7 @@ class TumorParams:
     edema_intensity: float = 0.3        # edema change, as a fraction of the tumor's intensity
     shape_bank: str = "default"         # tumor shapes learned from real masks (synth.shapes); "" = noisy ellipsoids
     shape_novelty: float = 0.5          # 0 = a rotated real tumor shape, 1 = all-new shape with real tumors' frequencies
+    shape_degrees: tuple = (1, 10)      # frequency band kept (degree 0 = size always kept): (1, 2) = only size/elongation, (3, 10) = only lobes
 
     @classmethod
     def from_dict(cls, d):
@@ -88,7 +89,7 @@ def insert_tumor(volume, seed, params=None):
     delta = np.zeros(volume.shape, np.float32)
     for _ in range(rng.integers(params.tumors_per_scan[0], params.tumors_per_scan[1] + 1)):
         if bank is not None:  # real tumor shape: radius range sets the core's mean radius
-            shape_radii = sample_shape(rng, bank, rng.uniform(*params.radius_range), params.shape_novelty)
+            shape_radii = sample_shape(rng, bank, rng.uniform(*params.radius_range), params.shape_novelty, params.shape_degrees)
             reach = shape_radii[1 if params.edema_extent <= 0 else 2].max()
         else:
             radii = rng.uniform(*params.radius_range, size=3)
