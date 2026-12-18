@@ -112,11 +112,16 @@ def renew(coefs, bank, novelty, rng, band=()):
     return np.where(sel, np.sqrt(1 - novelty) * coefs + np.sqrt(novelty) * fresh, coefs)
 
 
-def sample_shape(rng, bank, mean_radius, novelty, band=()):
-    """Radius lookup grids (3, *GRID) in voxels for a new shape (see renew for novelty and band)."""
+def sample_shape(rng, bank, mean_radius, novelty, degrees=(1, DEGREE), band=()):
+    """Radius lookup grids (3, *GRID) in voxels for a new shape.
+
+    degrees = (lo, hi): keep only those degrees (plus degree 0, the size) and zero the rest, a band-pass filter.
+    band: renew only these degrees with shape_novelty, keeping the real tumor's others (see renew).
+    """
     coefs = bank[rng.integers(len(bank))].astype(np.float64)
     deg = degree_of_coef(int(np.sqrt(coefs.shape[1])) - 1)
     mix = renew(coefs, bank, novelty, rng, band)
+    mix[:, (deg > 0) & ((deg < degrees[0]) | (deg > degrees[1]))] = 0
 
     polar, azim = np.linspace(0, np.pi, GRID[0]), np.linspace(-np.pi, np.pi, GRID[1])
     p, a = np.meshgrid(polar, azim, indexing="ij")

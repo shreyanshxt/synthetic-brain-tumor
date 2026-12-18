@@ -227,3 +227,14 @@ def test_train_patch_and_pretrain_smoke(tmp_path):
     for arm in ("pretrain", "mix"):
         d, h, e = train.run(real, synth, 1.0, arm, seed=0, epochs=1, size=(32, 32, 32), device="cpu", patch=(16, 16, 16), steps=2)
         assert 0 <= d <= 1 and 0 <= e <= 1
+
+
+def test_shape_degrees_band():
+    """Low band (size/elongation) gives smoother boundaries than the high band (lobes)."""
+    from synth.shapes import load_bank, sample_shape
+    bank = load_bank("default")
+    rough = lambda d: np.mean([np.abs(np.diff(sample_shape(np.random.default_rng(s), bank, 10, 0.5, d)[1], axis=1)).mean()
+                               for s in range(8)])
+    assert rough((1, 2)) < rough((3, 10))
+    vol = phantom()
+    assert insert_tumor(vol, seed=0, params=TumorParams(shape_degrees=(3, 10)))[1].any()
