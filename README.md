@@ -80,6 +80,14 @@ To see how this works on one tumor (boundary and frequency heatmaps of a real tu
 
 ![Frequencies of one real tumor and its synthetic replica](results/frequency_demo.png)
 
+### Frequency controls (shape bands and real texture)
+
+- `novelty_band: [lo, hi]` renews only those spherical-harmonic degrees of a real tumor shape, so `[1, 3]` changes coarse shape and `[7, 10]` only the fine lobes.
+- `python -m synth.texture --real data/real --out texture_bank.npz` measures, on the real training cases only, each tumor layer's level against normal tissue, its contrast and the 3D power spectrum of its texture. Set `texture_bank` to use them: layers are painted at the real level with a random texture of the real spectrum, and `texture_band: [lo, hi]` keeps only part of that spectrum.
+- `synth.train` now has `--arms real mix pretrain` (pretrain = synthetic first, then fine-tune on real), `--patch 128 128 128` (native-resolution crops instead of resizing) and `--steps` (same training budget for every arm).
+
+[`colab_frequency_paper.ipynb`](colab_frequency_paper.ipynb) runs the whole plan in three stages: baseline fix with the three arms, the shape-band ablation against round and copied-real shapes, and the texture-spectrum conditions, then paired tests against real-only and whether spectral similarity predicts Dice.
+
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
 ![Tumor Inserted](axial_slice.png)

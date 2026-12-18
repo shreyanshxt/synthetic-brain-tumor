@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LogNorm
 
-from synth.shapes import DEFAULT_BANK, GRID, degree_of_coef, layer_masks, sh_basis
+from synth.shapes import DEFAULT_BANK, GRID, degree_of_coef, layer_masks, renew, sh_basis
 
 CORE = 1  # layer shown in the heatmaps: tumor core
 
@@ -25,12 +25,9 @@ def grid_dirs():
     return np.stack([np.cos(p), np.sin(p) * np.sin(a), np.sin(p) * np.cos(a)], -1).reshape(-1, 3)
 
 
-def replicate(coefs, bank, novelty, rng):
-    """Same frequency swap as shapes.sample_shape: keep degree 0, mix the rest with fresh real-power noise."""
-    deg = degree_of_coef(int(np.sqrt(coefs.shape[1])) - 1)
-    power = np.stack([(bank[:, :, deg == l] ** 2).mean((0, 2)) for l in range(deg.max() + 1)], 1)[:, deg]
-    fresh = rng.standard_normal(coefs.shape) * np.sqrt(power)
-    return np.where(deg > 0, np.sqrt(1 - novelty) * coefs + np.sqrt(novelty) * fresh, coefs)
+def replicate(coefs, bank, novelty, rng, band=()):
+    """Same frequency swap as shapes.sample_shape."""
+    return renew(coefs, bank, novelty, rng, band)
 
 
 def radii_from(coefs, basis, core_radius):

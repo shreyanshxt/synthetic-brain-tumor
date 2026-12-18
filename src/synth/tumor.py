@@ -9,6 +9,7 @@ import numpy as np
 from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, gaussian_filter, label
 
 from synth.shapes import layer_masks, load_bank, sample_shape
+from synth.texture import load_texture, random_texture
 
 
 @dataclass
@@ -30,6 +31,10 @@ class TumorParams:
     shape_bank: str = "default"         # tumor shapes learned from real masks (synth.shapes); "" = noisy ellipsoids
     shape_novelty: float = 0.5          # 0 = a rotated real tumor shape, 1 = all-new shape with real tumors' frequencies
     shape_degrees: tuple = (1, 10)      # frequency band kept (degree 0 = size always kept): (1, 2) = only size/elongation, (3, 10) = only lobes
+    novelty_band: tuple = ()            # (lo, hi) SH degrees that shape_novelty renews (others stay real); empty = all (1..10)
+    texture_bank: str = ""              # real tumor appearance from synth.texture; "" = flat intensity_range layers
+    texture_band: tuple = ()            # (lo, hi) cycles/voxel (0..0.5) of the real texture spectrum kept; empty = all
+    texture_strength: float = 1.0       # texture std as a multiple of real tumors' contrast; 0 = real levels, no texture
 
     @classmethod
     def from_dict(cls, d):
@@ -62,6 +67,8 @@ def insert_tumor(volume, seed, params=None):
     params = params or TumorParams()
     rng = np.random.default_rng(seed)
     volume = np.nan_to_num(np.asarray(volume, dtype=np.float32))
+    if volume.ndim == 4 and params.texture_bank:
+        raise ValueError("texture_bank is measured on one channel; use single-channel volumes")
     if volume.ndim == 4:  # (C, Z, Y, X): one tumor geometry, per-channel intensity
         gains = params.channel_gains or (1.0,) * len(volume)
         if len(gains) != len(volume):
@@ -85,11 +92,16 @@ def insert_tumor(volume, seed, params=None):
     grid = np.ogrid[tuple(slice(0, s) for s in volume.shape)]
 
     bank = load_bank(params.shape_bank) if params.shape_bank else None
+    tex = load_texture(params.texture_bank) if params.texture_bank else None
+    tex_rng = np.random.default_rng([seed, 1])  # separate stream: same seed gives the same geometry with or without texture
+    normal = np.median(volume[brain])
+    tex_delta = np.zeros(volume.shape, np.float32)
     labels = np.zeros(volume.shape, np.uint8)
     delta = np.zeros(volume.shape, np.float32)
     for _ in range(rng.integers(params.tumors_per_scan[0], params.tumors_per_scan[1] + 1)):
         if bank is not None:  # real tumor shape: radius range sets the core's mean radius
-            shape_radii = sample_shape(rng, bank, rng.uniform(*params.radius_range), params.shape_novelty, params.shape_degrees)
+            shape_radii = sample_shape(rng, bank, rng.uniform(*params.radius_range), params.shape_novelty,
+                                       params.shape_degrees, params.novelty_band)
             reach = shape_radii[1 if params.edema_extent <= 0 else 2].max()
         else:
             radii = rng.uniform(*params.radius_range, size=3)
@@ -121,10 +133,19 @@ def insert_tumor(volume, seed, params=None):
         write = (lab > 0) & ((labels == 0) | ((labels == EDEMA) & (lab != EDEMA)))
         labels[write] = lab[write]
 
-        delta[edema] += params.edema_intensity * intensity
-        delta[tumor & ~necrosis] += intensity
-        delta[necrosis] += params.necrosis_intensity * scale
+        if tex is None:
+            delta[edema] += params.edema_intensity * intensity
+            delta[tumor & ~necrosis] += intensity
+            delta[necrosis] += params.necrosis_intensity * scale
+        else:  # real level per layer (replaces the tissue) plus a real-spectrum texture, kept sharp (not blurred)
+            box = tuple(slice(a.min(), a.max() + 1) for a in np.nonzero(tumor | edema))
+            field = np.zeros(volume.shape, np.float32)
+            field[box] = random_texture(tex_rng, volume[box].shape, tex, params.texture_band)
+            for i, layer in enumerate((necrosis, edema, tumor & ~necrosis)):
+                delta[layer] = normal + np.nan_to_num(tex["shift"][i]) * scale - volume[layer]
+                tex_delta[layer] = params.texture_strength * np.nan_to_num(tex["contrast"][i]) * scale * field[layer]
 
     # Blur the change so tumors blend into surrounding tissue instead of having hard edges.
-    out = volume + params.gain * gaussian_filter(delta, sigma=params.edge_sigma) * brain
+    gain = 1.0 if tex is not None else params.gain  # real levels already carry their sign
+    out = volume + (gain * gaussian_filter(delta, sigma=params.edge_sigma) + tex_delta) * brain
     return np.clip(out, 0, None).astype(np.float32), labels
