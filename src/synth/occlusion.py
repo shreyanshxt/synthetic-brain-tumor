@@ -12,7 +12,6 @@ A model that leans on boundaries or context more loses more Dice when that regio
 import argparse
 import json
 
-import numpy as np
 import torch
 from scipy.ndimage import distance_transform_edt
 
