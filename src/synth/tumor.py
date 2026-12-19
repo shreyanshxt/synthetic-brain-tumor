@@ -6,7 +6,7 @@ Whole tumor is mask > 0.
 from dataclasses import dataclass, fields, replace
 
 import numpy as np
-from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, gaussian_filter, label
+from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, distance_transform_edt, gaussian_filter, label
 
 from synth.shapes import layer_masks, load_bank, sample_shape
 from synth.texture import load_texture, random_texture
@@ -35,6 +35,9 @@ class TumorParams:
     texture_bank: str = ""              # real tumor appearance from synth.texture; "" = flat intensity_range layers
     texture_band: tuple = ()            # (lo, hi) cycles/voxel (0..0.5) of the real texture spectrum kept; empty = all
     texture_strength: float = 1.0       # texture std as a multiple of real tumors' contrast; 0 = real levels, no texture
+    avoid_csf: float = 0.0              # bright-CSF scans (T2): brain-intensity percentile above which a voxel is CSF, e.g. 90;
+                                        # tumor centres keep half the core radius away from it. 0 = off
+    one_hemisphere: bool = False        # keep the tumor core on one side of the midline (axis 0 = left-right, as in BraTS)
 
     @classmethod
     def from_dict(cls, d):
@@ -98,18 +101,29 @@ def insert_tumor(volume, seed, params=None):
     tex_delta = np.zeros(volume.shape, np.float32)
     labels = np.zeros(volume.shape, np.uint8)
     delta = np.zeros(volume.shape, np.float32)
+    if params.avoid_csf:  # distance (voxels) from each voxel to the nearest CSF, ventricles and sulci alike
+        smooth = gaussian_filter(volume, 1.0)
+        csf_dist = distance_transform_edt(~(brain & (smooth > np.percentile(smooth[brain], params.avoid_csf))))
+    midline = np.nonzero(brain)[0].mean()
     for _ in range(rng.integers(params.tumors_per_scan[0], params.tumors_per_scan[1] + 1)):
         if bank is not None:  # real tumor shape: radius range sets the core's mean radius
             shape_radii = sample_shape(rng, bank, rng.uniform(*params.radius_range), params.shape_novelty,
                                        params.shape_degrees, params.novelty_band)
             reach = shape_radii[1 if params.edema_extent <= 0 else 2].max()
+            core_reach = shape_radii[1].max()
         else:
             radii = rng.uniform(*params.radius_range, size=3)
-            reach = radii.max()
+            reach = core_reach = radii.max()
 
         # Centre must sit inside the brain, at least the tumor's reach away from its edge.
         inner = binary_erosion(brain, iterations=int(np.ceil(reach)) + params.margin)
-        candidates = np.argwhere(inner if inner.any() else brain)
+        allowed = inner if inner.any() else brain
+        place = allowed.copy()
+        if params.avoid_csf:
+            place &= csf_dist >= core_reach / 2
+        if params.one_hemisphere:
+            place &= np.abs(grid[0] - midline) >= core_reach
+        candidates = np.argwhere(place if place.any() else allowed)  # fall back rather than fail on small brains
         centre = candidates[rng.integers(len(candidates))]
 
         if bank is not None:
