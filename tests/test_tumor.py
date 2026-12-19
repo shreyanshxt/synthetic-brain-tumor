@@ -238,3 +238,15 @@ def test_shape_degrees_band():
     assert rough((1, 2)) < rough((3, 10))
     vol = phantom()
     assert insert_tumor(vol, seed=0, params=TumorParams(shape_degrees=(3, 10)))[1].any()
+
+
+def test_placement_avoids_csf_and_midline():
+    """Centres stay out of bright CSF and keep the core on one side of the midline."""
+    vol = phantom((64, 64, 64))
+    vol[28:36, 20:44, 20:44] = 300  # bright 'ventricle' slab straddling the midline (axis 0 centre = 32)
+    for k in range(4):
+        mask = insert_tumor(vol, seed=k, params=TumorParams(radius_range=(4, 5), edema_extent=0, necrosis_fraction=0,
+                                                            avoid_csf=90, one_hemisphere=True))[1]
+        z = np.nonzero(mask)[0]
+        assert mask.any() and (z.max() < 32 or z.min() > 31)  # core never crosses the midline
+        assert mask[28:36, 20:44, 20:44].sum() < 0.15 * (mask > 0).sum()  # may touch the CSF, not sit in it
