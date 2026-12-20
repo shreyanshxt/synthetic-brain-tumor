@@ -250,3 +250,26 @@ def test_placement_avoids_csf_and_midline():
         z = np.nonzero(mask)[0]
         assert mask.any() and (z.max() < 32 or z.min() > 31)  # core never crosses the midline
         assert mask[28:36, 20:44, 20:44].sum() < 0.15 * (mask > 0).sum()  # may touch the CSF, not sit in it
+
+
+def test_carvemix_pastes_real_tumor_into_healthy():
+    from synth.carvemix import carvemix
+    healthy = phantom()
+    donor, dmask = insert_tumor(phantom() * 2, seed=0, params=TumorParams(radius_range=(6, 8)))
+    out, mask = carvemix(healthy, donor, dmask, np.random.default_rng(0))
+    roi = out != healthy
+    assert mask.any() and set(np.unique(mask)) <= set(np.unique(dmask))
+    assert (mask > 0).sum() <= (dmask > 0).sum() and roi[mask > 0].mean() > 0.9  # labels only where tissue was pasted
+    assert abs(np.median(out[mask > 0]) - np.median(donor[mask > 0]) / 2) < 0.2 * np.median(out[mask > 0])  # rescaled to the healthy brain
+
+
+def test_occlude_regions():
+    import torch
+    from synth.occlusion import occlude
+    x = torch.from_numpy(phantom((32, 32, 32)))[None]
+    m = torch.zeros(1, 32, 32, 32); m[0, 12:20, 12:20, 12:20] = 1
+    med = x[0][x[0] > 0].median()
+    assert torch.equal(occlude(x, m, "none"), x)
+    t = occlude(x, m, "tumor"); assert torch.all(t[0, 12:20, 12:20, 12:20] == med)
+    e = occlude(x, m, "edge", 2); assert torch.all(e[0, 15:17, 15:17, 15:17] == x[0, 15:17, 15:17, 15:17]) and torch.all(e[0, 12, 12:20, 12:20] == med)
+    s = occlude(x, m, "surround", 2); assert torch.equal(s[0, 12:20, 12:20, 12:20], x[0, 12:20, 12:20, 12:20]) and s[0, 4, 16, 16] == med

@@ -122,8 +122,10 @@ def split_real(real, test_frac=0.2):
     return real[:n_test], real[n_test:]
 
 
-def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None, patch=None, steps=None):
-    """use_synth: False / True (same as "mix") / "mix" / "pretrain". Returns (dice, hd95, empty-prediction rate)."""
+def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None, patch=None, steps=None,
+        return_model=False):
+    """use_synth: False / True (same as "mix") / "mix" / "pretrain". Returns (dice, hd95, empty-prediction rate),
+    or (model, test cases) with return_model (synth.occlusion)."""
     arm = "mix" if use_synth is True else (use_synth or "real")
     test, train = split_real(real, test_frac)
     train = random.Random(seed).sample(train, max(1, int(len(train) * fraction)))
@@ -139,6 +141,8 @@ def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=
         model = fit(get(train), epochs, device, steps, patch, model=model)
     else:
         model = fit(get(train + (synth if arm == "mix" else [])), epochs, device, steps, patch)
+    if return_model:
+        return model, test_data
     return evaluate(model, test_data, device, patch)
 
 
@@ -165,7 +169,7 @@ def main(argv=None):
             ds = [run(real, synth, frac, arm, s, a.epochs, tuple(a.size), device, synth_ratio=a.synth_ratio,
                       patch=tuple(a.patch) if a.patch else None, steps=a.steps) for s in a.seeds]
             d, h, e = np.array(ds).T
-            rows.append(dict(fraction=frac, arm=arm, synthetic=arm != "real", dice=d.tolist(), dice_mean=d.mean(), dice_std=d.std(),
+            rows.append(dict(fraction=frac, arm=arm, synthetic=arm != "real", seeds=a.seeds, dice=d.tolist(), dice_mean=d.mean(), dice_std=d.std(),
                              hd95_mean=np.nanmean(h), hd95_std=np.nanstd(h), empty_pred_rate=e.mean()))
             print(rows[-1], flush=True)
     Path(a.out).mkdir(parents=True, exist_ok=True)
