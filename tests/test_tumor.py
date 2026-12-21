@@ -263,6 +263,18 @@ def test_carvemix_pastes_real_tumor_into_healthy():
     assert abs(np.median(out[mask > 0]) - np.median(donor[mask > 0]) / 2) < 0.2 * np.median(out[mask > 0])  # rescaled to the healthy brain
 
 
+def test_blend_paste_feathers_real_tumor_into_healthy():
+    from synth.carvemix import blend_paste
+    healthy = phantom()
+    donor, dmask = insert_tumor(phantom() * 2, seed=0, params=TumorParams(radius_range=(6, 8)))
+    out, mask = blend_paste(healthy, donor, dmask, sigma=2)
+    assert np.array_equal(mask > 0, dmask > 0)  # whole tumor, no margin
+    changed = np.abs(out - healthy) > 1e-3
+    assert changed[mask > 0].mean() > 0.9 and (changed & (mask == 0)).any()  # feathered just outside the tumor
+    far = np.ones_like(changed); far[tuple(slice(max(i.min() - 10, 0), i.max() + 10) for i in np.nonzero(mask))] = False
+    assert not changed[far].any()  # untouched away from it
+
+
 def test_occlude_regions():
     import torch
     from synth.occlusion import occlude

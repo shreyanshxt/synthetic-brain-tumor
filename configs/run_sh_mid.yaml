@@ -1,0 +1,30 @@
+brain_threshold: 0.05
+channel_gains:
+- 1.0
+edema_extent: 0.6
+edema_intensity: 0.3
+edge_sigma: 1.5
+intensity_range:
+- 0.3
+- 0.6
+irregularity: 0.35
+margin: 2
+necrosis_fraction: 0.5
+necrosis_intensity: -0.2
+novelty_band:
+- 4
+- 6
+radius_range:
+- 5
+- 15
+shape_bank: data/shape_bank_pool.npz
+shape_degrees:
+- 1
+- 10
+shape_novelty: 1.0
+texture_band: []
+texture_bank: ''
+texture_strength: 1.0
+tumors_per_scan:
+- 1
+- 3
