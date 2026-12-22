@@ -1,0 +1,170 @@
+\documentclass[runningheads]{llncs}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+% Results still being run (colab_paper_strengthen.ipynb). Set to \newcommand{\pending}[1]{} to hide.
+\newcommand{\pending}[1]{\textcolor{red}{[#1]}}
+
+\begin{document}
+\title{What Makes Synthetic Tumors Useful?\\A Frequency-Controlled Study of Synthetic Pretraining for Low-Data Brain Tumor Segmentation}
+\titlerunning{What Makes Synthetic Tumors Useful?}
+\author{Anonymous}
+\authorrunning{Anonymous}
+\institute{Anonymous institution}
+\maketitle
+
+\begin{abstract}
+Synthetic tumors inserted into healthy scans are a popular remedy for scarce segmentation labels, yet it is rarely clear which properties of a synthetic tumor a segmenter learns from, or whether a generator beats simply pasting real tumors. We build a procedural generator for brain MRI whose shape (spherical-harmonic degree bands fitted to real tumors), texture (bands of the real tumor power spectrum) and placement can each be controlled, and compare 16 synthetic settings with real-only training on BraTS 2021 T2 with 10\% and 25\% of an 80-case training pool, under matched training budgets and multiple-comparison control. Three findings hold. (i) How synthetic data is used matters more than how it looks: mixing it into training lowers Dice by up to 4.6 points, while pretraining on generated tumors and fine-tuning on real data never lowers it by more than 0.5. (ii) With 25\% real data, pretraining on anatomically placed tumors with low-frequency real texture raises Dice from 0.772 to 0.798 (Holm-corrected $p=0.03$, 6 seeds). (iii) A plain copy-paste of real tumors with a feathered boundary is equally good ($\Delta=0.002$, $p=0.80$) and far more realistic, while among generated tumors realism predicts usefulness (Spearman $\rho=-0.66$, $p=0.013$). Shape-band effects do not survive correction. We argue that synthetic-tumor papers should report a blended copy-paste baseline and corrected statistics as a matter of course.
+\keywords{Synthetic data \and Tumor synthesis \and Brain tumor segmentation \and Data augmentation \and Copy-paste}
+\end{abstract}
+
+\section{Introduction}
+Pixel-level tumor labels are expensive, so many works train segmenters on synthetic tumors placed into healthy anatomy, from early simulation~\cite{prastawa2009simulation} and GAN-based synthesis~\cite{shin2018medical,bowles2018gan,akbar2023brain} to hand-crafted and learned procedural models in CT~\cite{hu2023label,chen2024towards,lai2024pixel,chen2025scaling} and MRI~\cite{dong2025healthy,trombetta2026otlesmix}. Reported gains on brain MRI are small, from about $-3$ to $+1.2$ Dice points~\cite{akbar2023brain,shin2018medical,dong2025healthy}, and two questions are seldom separated: \emph{which} properties of a synthetic tumor carry the benefit, and whether a generator does better than copying real tumors~\cite{zhang2021carvemix,yang2021tumorcp,ghiasi2020copypaste}.
+
+We answer both with a controlled study. Our generator describes tumor shape by spherical harmonics (SH) fitted to real tumor boundaries~\cite{brechbuhler1995parametrization,kazhdan2003rotation} and renews chosen degree bands; it paints texture from bands of the real tumor power spectrum, in the spirit of Fourier-domain style transfer~\cite{yang2020fda}; and it optionally places tumors anatomically. Every condition shares the same data, model, training budget and seeds, and is tested against real-only training with paired tests and Holm correction~\cite{holm1979}. We compare against two copy-paste baselines: CarveMix~\cite{zhang2021carvemix} and a simple paste with a feathered edge.
+
+\textbf{Contributions.} (1) A frequency-controlled tumor generator and a matched-budget benchmark of 13 generated conditions, 2 paste baselines and 2 training protocols, with corrected statistics. (2) Evidence that the training protocol (pretraining versus mixing) dominates every property of the tumors themselves. (3) Evidence that a blended copy-paste of real tumors matches the best generated tumors, and that realism predicts usefulness among generated tumors. Code and notebooks are public.\footnote{Repository link withheld for review.}
+
+\section{Methods}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=4mm and 4mm, every node/.style={font=\scriptsize, align=center}, box/.style={draw, rounded corners=2pt, minimum height=9mm, text width=24mm, fill=gray!8}, arr/.style={-{Stealth[length=1.6mm]}}]
+\node[box] (bank) {Real tumor masks\\(training pool)};
+\node[box, right=of bank] (sh) {SH radial maps\\per layer, $\ell\le 10$};
+\node[box, right=of sh] (band) {Renew SH degrees\\$\ell_{lo}$--$\ell_{hi}$ (real power)};
+\node[box, right=of band] (paint) {Paint real levels\\+ texture band};
+\node[box, below=of paint] (place) {Place: off CSF,\\one hemisphere};
+\node[box, left=of place] (host) {Insert into IXI T2\\(HD-BET + ANTs)};
+\node[box, left=of host] (pre) {Pretrain U-Net,\\fine-tune on real};
+\draw[arr] (bank) -- (sh); \draw[arr] (sh) -- (band); \draw[arr] (band) -- (paint);
+\draw[arr] (paint) -- (place); \draw[arr] (place) -- (host); \draw[arr] (host) -- (pre);
+\end{tikzpicture}
+\caption{Generator and training protocol. Shape, texture and placement are switched on and off independently to form the conditions of Table~\ref{tab:main}.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Frequency-controlled tumor generator}
+\textbf{Shape.} For each real tumor in the training pool we compute, from its centroid, the radial extent of three nested layers (necrotic core, tumor core, whole tumor) on a Fibonacci sphere and fit real SH coefficients up to degree $\ell=10$~\cite{brechbuhler1995parametrization}. A new shape starts from a randomly rotated real tumor and replaces the coefficients of a chosen degree band with random ones drawn with the real per-degree power, so the rotation-invariant energy spectrum~\cite{kazhdan2003rotation} is preserved on average. Bands are low ($\ell=1$--3: size and elongation), mid (4--6: broad lobes) and high (7--10: fine lobes). Baselines are ellipsoids (\texttt{round}) and unchanged rotated real shapes (\texttt{copy}).
+
+\textbf{Texture.} From the training pool we measure, per layer, the mean offset from normal tissue and the contrast (both relative to the brain's 99th intensity percentile) and the radially averaged 3D power spectrum of the tumor texture. Layers are painted at the real level and replace the underlying tissue, with Gaussian random texture of the real spectrum, either the whole spectrum or a band of it (low: 0--0.1 cycles/voxel; high: 0.1--0.5).
+
+\textbf{Placement.} Without placement, centres are drawn anywhere in the brain. With placement, the core centre is kept at least half a core radius from CSF (brightest 10\% of smoothed brain intensity on T2) and the core on one side of the midline.
+
+\textbf{Copy-paste baselines.} \texttt{carvemix} follows CarveMix~\cite{zhang2021carvemix}: a real tumor is carved with a random signed-distance margin, taking some donor tissue with it. \texttt{blend} pastes only the real tumor and feathers its boundary with a Gaussian alpha ($\sigma=2$ voxels). Both rescale donor intensity to the host by the 99th percentile and keep the donor's position, since hosts are registered to the BraTS grid.
+
+\subsection{Data, model and protocol}
+We use 100 BraTS 2021 cases~\cite{menze2015brats,baid2021brats}, T2 channel, whole-tumor label, with a fixed patient-level test set of 20 cases. Training uses 10\% or 25\% of the remaining 80 (8 or 20 cases). Hosts are 15 IXI T2 scans, skull-stripped with HD-BET~\cite{isensee2019hdbet} and registered to the BraTS grid with ANTs~\cite{avants2011ants}; we found that skipping this step lets a classifier separate real from synthetic cases almost perfectly (AUC 0.997). Each condition has 100 synthetic cases; each run samples as many synthetic cases as real ones. The segmenter is a MONAI~\cite{cardoso2022monai} residual 3D U-Net~\cite{cicek2016unet} (16--128 channels) trained with Dice + cross-entropy, Adam ($10^{-3}$), $128^3$ native-resolution patches and 1{,}500 steps per phase, so every arm has the same budget. \textbf{Mix} trains once on real and synthetic cases together; \textbf{pretrain} trains on synthetic cases and then fine-tunes on real ones.
+
+\textbf{Statistics.} Each condition is compared with real-only on the same seeds (and hence the same real subsets) by a paired $t$-test. $p$-values are Holm-corrected~\cite{holm1979} over the 16 comparisons at each fraction; we also report correction over all 32. \textbf{Realism} is the cross-validated AUC of a logistic-regression classifier on intensity-histogram and edge features of real versus synthetic tumors (0.5 = indistinguishable).
+
+\section{Results}
+
+\begin{figure}[t]
+\centering
+\IfFileExists{examples_paper.png}{\includegraphics[width=\linewidth]{examples_paper.png}}{\fbox{\parbox[c][3cm][c]{0.95\linewidth}{\centering\pending{Fig.~3: real tumor next to place\_tex\_low, blend and CarveMix on the same axial slice (examples\_paper.png from the notebook)}}}}
+\caption{A real BraTS tumor and synthetic tumors from the main conditions, T2, axial slice through the tumor centre; red outline: whole-tumor mask.}
+\label{fig:examples}
+\end{figure}
+\begin{table}[t]
+\caption{Whole-tumor Dice on the fixed BraTS test set (pretrain arm unless noted). Gain is in Dice points against real-only on the same seeds; real-only is 0.772 over seeds 0--5 and 0.783 over seeds 0--2 at 25\%, and 0.742 at 10\% (6 seeds). $p_H$: Holm-corrected within the fraction. AUC: realism audit.}
+\label{tab:main}
+\centering\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l l l r r r c c@{}}
+\toprule
+ & & \multicolumn{4}{c}{25\% real data} & \multicolumn{1}{c}{10\%} & \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-7}
+Group & Condition & Dice & Gain & $p_H$ & Seeds & Gain & AUC \\
+\midrule
+Protocol & \texttt{sh\_all}, mix arm & $0.738\pm0.030$ & $-4.6$ & 1.00 & 3 & $-0.9$ & 0.96 \\
+ & \texttt{sh\_all}, pretrain & $0.785\pm0.018$ & $+0.2$ & 1.00 & 3 & $+1.7$ & 0.96 \\
+\midrule
+Shape & \texttt{round} & $0.782\pm0.013$ & $+1.0$ & 1.00 & 6 & $+2.1$ & 0.89 \\
+ & \texttt{copy} & $0.786\pm0.016$ & $+1.3$ & 1.00 & 6 & $+2.0$ & 0.94 \\
+ & \texttt{sh\_low} ($\ell$ 1--3) & $0.781\pm0.028$ & $+0.9$ & 1.00 & 6 & $+2.0$ & 0.95 \\
+ & \texttt{sh\_mid} ($\ell$ 4--6) & $0.793\pm0.007$ & $+2.0$ & 0.30 & 6 & $+1.8$ & 0.95 \\
+ & \texttt{sh\_high} ($\ell$ 7--10) & $0.786\pm0.005$ & $+0.3$ & 1.00 & 3 & $+2.1$ & 0.94 \\
+\midrule
+Texture & \texttt{tex\_flat} & $0.792\pm0.004$ & $+0.9$ & 1.00 & 3 & $+1.3$ & 0.94 \\
+ & \texttt{tex\_all} & $0.782\pm0.004$ & $-0.1$ & 1.00 & 3 & $+2.0$ & 0.96 \\
+ & \texttt{tex\_low} & $0.800\pm0.015$ & $+1.7$ & 1.00 & 3 & $+1.3$ & 0.90 \\
+ & \texttt{tex\_high} & $0.779\pm0.002$ & $-0.5$ & 1.00 & 3 & $+2.2$ & 0.98 \\
+\midrule
+Placement & \texttt{place} & $0.782\pm0.041$ & $+0.9$ & 1.00 & 6 & $+2.6$ & 0.95 \\
+ & \texttt{place\_sh\_low} & $0.794\pm0.020$ & $+1.0$ & 1.00 & 3 & $+2.7$ & 0.94 \\
+ & \texttt{place\_tex\_low} & $\mathbf{0.798\pm0.010}$ & $\mathbf{+2.6}$ & \textbf{0.03} & 6 & $+1.7$ & 0.89 \\
+\midrule
+Paste & \texttt{carvemix} & $0.764\pm0.044$ & $-1.9$ & 1.00 & 3 & $+2.1$ & 0.76 \\
+ & \texttt{blend} & $0.796\pm0.012$ & $+2.4$ & 1.00 & 6 & $+1.6$ & 0.53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Protocol dominates.} Mixing synthetic cases into the real training set lowered Dice at both fractions, by 4.6 points at 25\% (Table~\ref{tab:main}); the same synthetic cases used for pretraining did not hurt. An earlier run with T1 hosts against T2 BraTS cases made mixing collapse ($-20$ points), while pretraining still did not; pretraining therefore also protects against a mismatch between synthetic and real data. All other conditions use pretraining.
+
+\textbf{One condition survives correction.} At 25\% real data, pretraining on placed tumors with low-frequency real texture (\texttt{place\_tex\_low}) raised Dice by 2.6 points (raw $p=0.002$; Holm $p=0.03$ within the fraction, $0.06$ over all 32 comparisons), with the smallest spread of any arm. At 10\% every pretrained condition gained 1.3 to 2.7 points, but no comparison approached significance ($p\ge0.33$): with 8 real cases, the real-only baseline varies strongly between seeds. \pending{Pooled effect of all generated conditions at 10\%, and 10-seed results, from parts 3--4.}
+
+\textbf{Frequency ablations are exploratory.} Renewing the mid shape band gave the largest shape gain ($+2.0$, raw $p=0.02$, Holm $p=0.30$), but unchanged real shapes ($+1.3$) and ellipsoids ($+1.0$) were not clearly worse. For texture, low-frequency texture ranked first and high-frequency texture last, in the same order as their realism AUC (0.90, 0.94, 0.96, 0.98). We report these rankings as hypotheses, not findings.
+
+\textbf{Copy-paste is a strong baseline.} \texttt{blend} reached 0.796 at 25\%, statistically indistinguishable from \texttt{place\_tex\_low} (paired difference 0.002, $p=0.80$, 6 seeds), and was by far the most realistic condition (AUC 0.53). CarveMix, which carries donor tissue across the boundary, was below real-only at 25\%. \pending{Scaling (5$\times$ synthetic cases per run) and pooled generated + pasted pretraining, from parts 1--2.}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.78\linewidth, height=5.2cm, xmin=0.5, xmax=1.0, ymin=-2.5, ymax=3.2,
+  xlabel={Realism audit AUC (lower = more realistic)}, ylabel={Dice gain at 25\% (points)},
+  label style={font=\scriptsize}, tick label style={font=\scriptsize}, grid=major, grid style={gray!20}]
+\addplot[only marks, mark=*, mark size=1.6pt, gray] coordinates {
+ (0.953,2.03) (0.903,1.70) (0.941,1.32) (0.936,1.02) (0.890,0.96) (0.946,0.93) (0.950,0.90) (0.936,0.89)
+ (0.941,0.27) (0.961,0.21) (0.961,-0.09) (0.980,-0.47)};
+\addplot[only marks, mark=*, mark size=2.2pt, blue!70!black] coordinates {(0.886,2.60)};
+\addplot[only marks, mark=o, mark size=2.6pt, thick, black] coordinates {(0.527,2.35) (0.758,-1.93)};
+\addplot[no marks, black!50] coordinates {(0.5,0) (1.0,0)};
+\node[font=\tiny, anchor=east] at (axis cs:0.880,2.60) {\texttt{place\_tex\_low}};
+\node[font=\tiny, anchor=west] at (axis cs:0.540,2.35) {\texttt{blend}};
+\node[font=\tiny, anchor=west] at (axis cs:0.770,-1.93) {\texttt{carvemix}};
+\node[font=\tiny, anchor=east] at (axis cs:0.973,-0.85) {\texttt{tex\_high}};
+\end{axis}
+\end{tikzpicture}
+\caption{Realism against usefulness at 25\% real data. Filled: 13 generated conditions (Spearman $\rho=-0.66$, $p=0.013$). Rings: paste baselines, which break the trend ($\rho=-0.45$, $p=0.09$ with them).}
+\label{fig:realism}
+\end{figure}
+
+\textbf{Realism predicts usefulness only among generated tumors.} Across the 13 generated conditions, more realistic tumors gave larger gains at 25\% (Fig.~\ref{fig:realism}). The two paste baselines, both far more realistic than any generated tumor, sit on either side of the trend. The relationship is absent at 10\% ($\rho=0.16$, $p=0.59$).
+
+\begin{table}[t]
+\caption{Occlusion test, 25\% real data, 6 seeds: Dice lost when a region of each test image is set to the brain median.}
+\label{tab:occ}
+\centering\scriptsize
+\setlength{\tabcolsep}{7pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Region blanked & Real-only & Pretrained (\texttt{sh\_low}) & Difference & $p$ \\
+\midrule
+Tumor & 0.786 & 0.782 & $-0.004$ & 0.75 \\
+Edge band ($\pm$3 voxels) & 0.617 & 0.609 & $-0.008$ & 0.80 \\
+Surroundings ($>$3 voxels out) & 0.463 & 0.648 & $+0.185$ & 0.23 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Pretraining does not change what the model uses.} Blanking the tumor or its edge costs both models the same (Table~\ref{tab:occ}). The pretrained model loses more when the surroundings are blanked, but not significantly over 6 seeds.
+
+\section{Discussion and Conclusion}
+Our results point to a simple account. Synthetic tumors help a low-data segmenter as a warm start, not as extra training data: mixed into training they compete with the few real cases, while as a pretraining task they teach roughly where and how bright a tumor is, which fine-tuning then sharpens. Under that account, the tumors should look real in the ways a fine-tuned model cannot quickly unlearn, which matches the realism trend among generated tumors, and copying real tumors with a soft edge is a cheap way to look real. Procedural novelty, which we expected to help through variety, was not separable from copying real shapes.
+
+The practical recommendations are to pretrain rather than mix, to report a blended copy-paste baseline next to CarveMix, and to correct for the many conditions such studies compare. Effects of 1--2 Dice points are within seed-to-seed noise at these data sizes; with three seeds, two of our earlier rankings reversed once more seeds were added.
+
+\textbf{Limitations.} One dataset and modality (BraTS T2, whole tumor), a 20-case test set and a small 3D U-Net; no 50\% or full-data fraction \pending{50\% from part 5}; tumors exert no mass effect; and the realism audit is a linear classifier on hand-crafted features. Generated tumors can be produced without limit, whereas paste baselines are bound to the donor pool; whether that advantage appears with more synthetic cases per run is the main open question \pending{part 1}.
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+\end{document}
