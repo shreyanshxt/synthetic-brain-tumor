@@ -85,8 +85,10 @@ def test_train_and_audit_smoke(tmp_path):
             main(["--input", str(src), "--n", "1", "--out", str(tmp_path / name), "--seed", str(seed + k)])
     # generate wrote <name>k_synth000_*; train/audit only need the *_img / *_mask pattern
     real, synth = train.load_pairs(tmp_path / "real"), train.load_pairs(tmp_path / "synth")
-    d, h, e = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu")
+    pc = []
+    d, h, e = train.run(real, synth, 1.0, True, seed=0, epochs=1, size=(32, 32, 32), device="cpu", per_case=pc)
     assert 0 <= d <= 1 and 0 <= e <= 1
+    assert len(pc) == 1 and np.isclose(np.mean(pc), d)  # 6 real cases -> 1 test case
     assert 0 <= audit.audit(real, synth) <= 1
 
 
