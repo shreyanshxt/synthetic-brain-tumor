@@ -170,7 +170,7 @@ def main(argv=None):
                       patch=tuple(a.patch) if a.patch else None, steps=a.steps) for s in a.seeds]
             d, h, e = np.array(ds).T
             rows.append(dict(fraction=frac, arm=arm, synthetic=arm != "real", seeds=a.seeds, dice=d.tolist(), dice_mean=d.mean(), dice_std=d.std(),
-                             hd95_mean=np.nanmean(h), hd95_std=np.nanstd(h), empty_pred_rate=e.mean()))
+                             hd95=h.tolist(), hd95_mean=np.nanmean(h), hd95_std=np.nanstd(h), empty_pred_rate=e.mean()))
             print(rows[-1], flush=True)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / "results.json").write_text(json.dumps(rows, indent=2))
