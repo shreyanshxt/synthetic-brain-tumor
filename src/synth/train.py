@@ -77,7 +77,8 @@ def crop(x, m, patch, rng):
     return x[box], m[box]
 
 
-def evaluate(model, cases, device, patch=None):
+def evaluate(model, cases, device, patch=None, per_case=None):
+    """per_case: if a list, per-test-case Dice is appended to it (for a case-level bootstrap)."""
     dice, hd = DiceMetric(include_background=True), HausdorffDistanceMetric(percentile=95, include_background=True)
     model.eval()
     with torch.no_grad():
@@ -86,6 +87,8 @@ def evaluate(model, cases, device, patch=None):
             logits = sliding_window_inference(x[None], patch, 2, model, overlap=0.25) if patch else model(x[None])
             p = (logits.argmax(1, keepdim=True) == 1).float()
             dice(p, m[None]); hd(p, m[None])
+    if per_case is not None:
+        per_case.extend(dice.get_buffer().flatten().tolist())
     h = hd.get_buffer().flatten()
     ok = torch.isfinite(h)  # HD95 is infinite when the model predicts nothing: report that rate separately instead of an Infinity mean
     return float(dice.aggregate()), float(h[ok].mean()) if ok.any() else float("nan"), float(1 - ok.float().mean())
@@ -123,7 +126,7 @@ def split_real(real, test_frac=0.2):
 
 
 def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None, patch=None, steps=None,
-        return_model=False):
+        return_model=False, per_case=None):
     """use_synth: False / True (same as "mix") / "mix" / "pretrain". Returns (dice, hd95, empty-prediction rate),
     or (model, test cases) with return_model (synth.occlusion)."""
     arm = "mix" if use_synth is True else (use_synth or "real")
@@ -143,7 +146,7 @@ def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=
         model = fit(get(train + (synth if arm == "mix" else [])), epochs, device, steps, patch)
     if return_model:
         return model, test_data
-    return evaluate(model, test_data, device, patch)
+    return evaluate(model, test_data, device, patch, per_case)
 
 
 def main(argv=None):
@@ -166,11 +169,12 @@ def main(argv=None):
     rows = []
     for frac in a.fractions:
         for arm in a.arms:
+            cases = [[] for _ in a.seeds]
             ds = [run(real, synth, frac, arm, s, a.epochs, tuple(a.size), device, synth_ratio=a.synth_ratio,
-                      patch=tuple(a.patch) if a.patch else None, steps=a.steps) for s in a.seeds]
+                      patch=tuple(a.patch) if a.patch else None, steps=a.steps, per_case=pc) for s, pc in zip(a.seeds, cases)]
             d, h, e = np.array(ds).T
             rows.append(dict(fraction=frac, arm=arm, synthetic=arm != "real", seeds=a.seeds, dice=d.tolist(), dice_mean=d.mean(), dice_std=d.std(),
-                             hd95=h.tolist(), hd95_mean=np.nanmean(h), hd95_std=np.nanstd(h), empty_pred_rate=e.mean()))
+                             dice_cases=cases, hd95=h.tolist(), hd95_mean=np.nanmean(h), hd95_std=np.nanstd(h), empty_pred_rate=e.mean()))
             print(rows[-1], flush=True)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / "results.json").write_text(json.dumps(rows, indent=2))
