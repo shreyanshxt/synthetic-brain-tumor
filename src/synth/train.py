@@ -25,6 +25,8 @@ from monai.metrics import DiceMetric, HausdorffDistanceMetric
 from monai.inferers import sliding_window_inference
 from monai.networks.nets import UNet
 
+from synth.augment import augment
+
 
 def load_pairs(folder):
     folder = Path(folder)
@@ -94,12 +96,13 @@ def evaluate(model, cases, device, patch=None, per_case=None):
     return float(dice.aggregate()), float(h[ok].mean()) if ok.any() else float("nan"), float(1 - ok.float().mean())
 
 
-def fit(data, epochs, device, steps=None, patch=None, model=None):
+def fit(data, epochs, device, steps=None, patch=None, model=None, strong=False):
     """Train a small 3D U-Net on a list of (image, mask) tensors.
 
     steps: if given, train for exactly this many optimizer steps (cycling through the data) instead of `epochs`,
     so runs with different amounts of data get the same training budget.
     patch: train on random crops of this size. model: continue training this model (fine-tuning).
+    strong: nnU-Net-style augmentation (synth.augment) and a polynomial learning-rate decay over this phase.
     """
     model = model or UNet(3, data[0][0].shape[0], 2, channels=(16, 32, 64, 128), strides=(2, 2, 2), num_res_units=2).to(device)
     rng = np.random.default_rng(int(torch.initial_seed()) % 2 ** 32)
@@ -107,13 +110,17 @@ def fit(data, epochs, device, steps=None, patch=None, model=None):
     total = steps or epochs * len(data)
     order = []
     model.train()
-    for _ in range(total):
+    for step in range(total):
+        if strong:
+            opt.param_groups[0]["lr"] = 1e-3 * (1 - step / total) ** 0.9
         if not order:
             order = list(np.random.permutation(len(data)))
         x, m = data[order.pop()]
         if patch:
             x, m = crop(x, m, patch, rng)
         x, m = x.to(device), m.to(device)
+        if strong:
+            x, m = augment(x, m, rng)
         opt.zero_grad(); loss_fn(model(x[None]), m[None]).backward(); opt.step()
     return model
 
@@ -125,13 +132,18 @@ def split_real(real, test_frac=0.2):
     return real[:n_test], real[n_test:]
 
 
+def train_subset(pool, fraction, seed):
+    """The real cases a run with this fraction and seed may use."""
+    return random.Random(seed).sample(pool, max(1, int(len(pool) * fraction)))
+
+
 def run(real, synth, fraction, use_synth, seed, epochs, size, device, test_frac=0.2, synth_ratio=None, patch=None, steps=None,
         return_model=False, per_case=None):
     """use_synth: False / True (same as "mix") / "mix" / "pretrain". Returns (dice, hd95, empty-prediction rate),
     or (model, test cases) with return_model (synth.occlusion)."""
     arm = "mix" if use_synth is True else (use_synth or "real")
     test, train = split_real(real, test_frac)
-    train = random.Random(seed).sample(train, max(1, int(len(train) * fraction)))
+    train = train_subset(train, fraction, seed)
     if arm != "real" and synth_ratio is not None:  # cap synthetic cases at synth_ratio x the real training cases
         synth = random.Random(seed).sample(synth, min(len(synth), max(1, int(synth_ratio * len(train)))))
 

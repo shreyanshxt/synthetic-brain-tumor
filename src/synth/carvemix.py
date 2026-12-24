@@ -46,7 +46,7 @@ def blend_paste(healthy, donor_img, donor_mask, sigma=2.0):
 
 
 def main(argv=None):
-    from synth.train import load_pairs, split_real
+    from synth.train import load_pairs, split_real, train_subset
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("--real", required=True, help="folder of single-channel BraTS *_img / *_mask pairs")
     a.add_argument("--healthy", required=True, help="folder of healthy scans on the BraTS grid")
@@ -55,8 +55,13 @@ def main(argv=None):
     a.add_argument("--seed", type=int, default=0)
     a.add_argument("--blend", type=float, default=0, help="copy-paste with Gaussian blending of this width instead of CarveMix")
     a.add_argument("--exclude-test", type=float, default=0.2, help="synth.train's test fraction, left out as donors")
+    a.add_argument("--donor-fraction", type=float, default=None,
+                   help="use only the real cases that synth.train would give a run with this fraction and --donor-seed")
+    a.add_argument("--donor-seed", type=int, default=0)
     a = a.parse_args(argv)
     donors = split_real(load_pairs(a.real), a.exclude_test)[1] if a.exclude_test else load_pairs(a.real)
+    if a.donor_fraction is not None:
+        donors = train_subset(donors, a.donor_fraction, a.donor_seed)
     healthy = sorted(p for p in Path(a.healthy).glob("*.nii*"))
     assert healthy, f"no healthy scans in {a.healthy}"
     rng = np.random.default_rng(a.seed)
