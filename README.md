@@ -88,7 +88,7 @@ To see how this works on one tumor (boundary and frequency heatmaps of a real tu
 
 [`colab_frequency_paper.ipynb`](colab_frequency_paper.ipynb) runs the whole plan in three stages: baseline fix with the three arms, the shape-band ablation against round and copied-real shapes, and the texture-spectrum conditions, then paired tests against real-only and whether spectral similarity predicts Dice.
 
-[`colab_fair_pilot.ipynb`](colab_fair_pilot.ipynb) is a small matched test of real-only against pasted real tumors: equal training steps, donors limited to each run's own real cases, augmentation, and 200 test cases (`python -m synth.pilot`).
+[`colab_fair_pilot.ipynb`](colab_fair_pilot.ipynb) is a small matched test of real-only against pasted real tumors: equal training steps, donors limited to each run's own real cases, augmentation, and 200 test cases (`python -m synth.pilot`). [`colab_fair_10.ipynb`](colab_fair_10.ipynb) repeats it at 10% real data with 10 seeds and adds generated tumors whose shape and texture libraries come only from each run's own real cases (`python -m synth.fair_data`).
 
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
