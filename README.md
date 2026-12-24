@@ -114,9 +114,33 @@ PYTHONPATH=src python -m synth.train --real data/real --synth data/synth --out r
 PYTHONPATH=src python -m synth.audit --real data/real --synth data/synth
 ```
 
-`data/real` holds BraTS cases in the same `*_img.nii.gz` / `*_mask.nii.gz` layout. Results (Dice, HD95 per run) go to `runs/results.json`. **No results are reported yet:** the training and audit code is smoke-tested on phantoms only.
+`data/real` holds BraTS cases in the same `*_img.nii.gz` / `*_mask.nii.gz` layout. Results (Dice, HD95 per run) go to `runs/results.json`.
 
 ## Results
+
+### Where things stand (24 Dec 2026)
+
+**No gain from synthetic tumors has been shown under a fair comparison so far.** The paper draft in [`paper/`](paper/) still says otherwise and is under revision.
+
+| 25% real data, 5 seeds, 220 test cases | Dice |
+|---|---|
+| Real-only | 75.6 |
+| Real-only, trained a second time | 74.8 |
+| Pretrained on pasted real tumors (`blend`) | 74.8 (-0.8 against real-only, p = 0.28) |
+
+In this test every model trains for the same number of steps, and tumors are pasted only from the 20 real cases that run trains on. The earlier runs behind the paper's table did neither: pretrained models got 3,000 steps against 1,500 for real-only, and synthetic tumors drew on all 80 labelled training cases. Data: [`results/fair_pilot_25.json`](results/fair_pilot_25.json); print the numbers with `PYTHONPATH=src python -m synth.pilot --out results/fair_pilot_25.json --report`.
+
+Generated tumors have not had a fair test yet. That test, at 10% real data with 10 seeds, is [`colab_fair_10.ipynb`](colab_fair_10.ipynb).
+
+### Do the tumor's frequencies matter?
+
+![Dice for each shape and texture frequency condition](results/frequency_vs_dice.png)
+
+No effect was detected. The three shape bands do not differ from each other (Friedman p = 0.74), and neither do the four texture conditions (p = 0.20). These comparisons are between synthetic conditions that all trained for the same number of steps, so the unequal steps do not bias them. They are small, though (6 seeds, 20 test cases): differences of 1 to 4 points could have been missed, so this is not proof that frequency is irrelevant.
+
+The gain of these conditions over real-only is not established. Averaged over all 10 it is +1.6 points against the first training of the real-only models and +0.2 (p = 0.51) against a second training of the same models. Data and tests: [`results/frequency_25pct.json`](results/frequency_25pct.json), `python results/plot_frequency.py`.
+
+### First experiment (T1, mixing synthetic with real)
 
 Question: does synthetic tumor augmentation help whole-tumor segmentation when real data is scarce? Setup: 3D U-Net (MONAI) at 96³, 100 BraTS-format cases with 20% held out by patient, T1 only, 3 seeds. Healthy scans are IXI T1, skull-stripped with HD-BET and registered onto the BraTS grid (`synth.prepare_ixi`). Mean ± std over seeds.
 
