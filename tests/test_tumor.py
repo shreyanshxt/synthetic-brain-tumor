@@ -346,10 +346,10 @@ def test_pilot_end_to_end(tmp_path, monkeypatch):
     for s in (0, 1):
         used.clear()
         carvemix.main(["--real", str(tmp_path / "real"), "--healthy", str(tmp_path / "healthy"), "--n", "6", "--seed", str(s), "--blend", "2",
-                       "--out", str(tmp_path / "blend" / f"seed{s}"), "--donor-fraction", "0.25", "--donor-seed", str(s)])
+                       "--out", str(tmp_path / "synth" / "blend" / f"seed{s}"), "--donor-fraction", "0.25", "--donor-seed", str(s)])
         own = train.train_subset(train.split_real(train.load_pairs(tmp_path / "real"))[1], 0.25, s)
         assert set(used) <= {np.asarray(nib.load(m).dataobj).tobytes() for _, m in own} and len(own) == 2
-    args = ["--real", str(tmp_path / "real"), "--test", str(tmp_path / "test"), "--synth", str(tmp_path / "blend"), "--steps", "2",
+    args = ["--real", str(tmp_path / "real"), "--test", str(tmp_path / "test"), "--synth", str(tmp_path / "synth"), "--steps", "2",
             "--patch", "16", "16", "16", "--device", "cpu", "--out", str(tmp_path / "p.json")]
     pilot.main(args + ["--seeds", "0"]); first = json.loads((tmp_path / "p.json").read_text())
     pilot.main(args + ["--seeds", "0", "1"]); rows = json.loads((tmp_path / "p.json").read_text())["rows"]
@@ -359,6 +359,30 @@ def test_pilot_end_to_end(tmp_path, monkeypatch):
     rng = np.random.default_rng(0)
     fake = [dict(arm=a, seed=s, old_test=[i < 20 for i in range(200)],
                  dice_cases=(0.75 + 0.02 * (a == "blend") + rng.normal(0, 0.005) + 0.1 * np.sin(np.arange(200))).tolist())
-            for a in pilot.ARMS for s in range(5)]
-    r = pilot.summarize(fake, 500)[0]
-    assert abs(r["gain"] - 2) < 0.8 and r["ci_low"] < r["gain"] < r["ci_high"] and 0.1 < r["retrain_noise_sd"] < 1.2
+            for a in ("real", "blend", "real_repeat", "same") for s in range(5)]
+    r, same, noise = pilot.summarize(fake, 500)[:3]
+    assert abs(r["gain"] - 2) < 0.8 and r["ci_low"] < r["gain"] < r["ci_high"] and 0.1 < noise["retrain_noise_sd"] < 1.2
+    assert (r["arm"], same["arm"]) == ("blend", "same") and np.isclose(r["p_holm"], 2 * r["p"]) and same["p_holm"] >= same["p"]
+
+
+def test_fair_data_uses_only_the_runs_own_cases(tmp_path):
+    from synth import fair_data, shapes, texture, train
+    (tmp_path / "real").mkdir(); (tmp_path / "healthy").mkdir()
+    for k in range(10):
+        out, mask = insert_tumor(phantom((48, 48, 48)), seed=k, params=TumorParams(radius_range=(6, 8), tumors_per_scan=(1, 1)))
+        nib.save(nib.Nifti1Image(out, np.eye(4)), tmp_path / "real" / f"r{k}_img.nii.gz")
+        nib.save(nib.Nifti1Image(mask, np.eye(4)), tmp_path / "real" / f"r{k}_mask.nii.gz")
+    nib.save(nib.Nifti1Image(phantom((48, 48, 48)), np.eye(4)), tmp_path / "healthy" / "h.nii.gz")
+    (tmp_path / "c.yaml").write_text("shape_bank: default\nradius_range: [4, 6]\n")
+    args = ["--real", str(tmp_path / "real"), "--healthy", str(tmp_path / "healthy"), "--out", str(tmp_path / "s"), "--fraction", "0.25",
+            "--seeds", "0", "1", "--n", "3", "--config", str(tmp_path / "c.yaml"), "--core-labels", "1", "3"]
+    fair_data.main(args)
+    for s in (0, 1):
+        own = train.train_subset(train.split_real(train.load_pairs(tmp_path / "real"))[1], 0.25, s)
+        gen = tmp_path / "s" / "generated" / f"seed{s}"
+        assert np.allclose(np.load(gen / "shapes.npz")["coefs"], shapes.fit_bank([m for _, m in own], core_labels=(1, 3))[0])
+        assert np.allclose(np.load(gen / "texture.npz")["shift"], texture.fit_texture(own)["shift"], equal_nan=True)
+        assert len(train.load_pairs(gen)) == len(train.load_pairs(tmp_path / "s" / "blend" / f"seed{s}")) == 3
+    before = {p: p.stat().st_mtime_ns for p in (tmp_path / "s").rglob("*.nii.gz")}
+    fair_data.main(args)  # complete sets are kept
+    assert before == {p: p.stat().st_mtime_ns for p in (tmp_path / "s").rglob("*.nii.gz")}
