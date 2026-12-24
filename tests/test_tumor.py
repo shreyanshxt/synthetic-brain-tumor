@@ -287,3 +287,75 @@ def test_occlude_regions():
     t = occlude(x, m, "tumor"); assert torch.all(t[0, 12:20, 12:20, 12:20] == med)
     e = occlude(x, m, "edge", 2); assert torch.all(e[0, 15:17, 15:17, 15:17] == x[0, 15:17, 15:17, 15:17]) and torch.all(e[0, 12, 12:20, 12:20] == med)
     s = occlude(x, m, "surround", 2); assert torch.equal(s[0, 12:20, 12:20, 12:20], x[0, 12:20, 12:20, 12:20]) and s[0, 4, 16, 16] == med
+
+
+def test_augment_keeps_image_and_mask_aligned():
+    import torch
+    from synth.augment import augment
+    m = torch.zeros(1, 32, 24, 40); m[0, 10:22, 6:14, 12:30] = 1
+    for s in range(30):
+        x, y = augment(m * 5 - 1, m, np.random.default_rng(s))  # the image is the mask, so they must still match
+        assert x.shape == y.shape == m.shape and set(y.unique().tolist()) <= {0.0, 1.0} and torch.isfinite(x).all()
+        assert y.sum() == 0 or x[y > 0].mean() > x[y == 0].mean() + 2
+
+
+def test_rotation_is_rigid_on_non_cubic_patches():
+    import torch
+    from synth.augment import _spatial
+
+    class Turn:  # 30 degrees in the plane of the last two axes, no zoom
+        draws = iter([1, 1, 0, 1]); random = lambda self: next(self.draws); uniform = lambda self, a, b: b
+    m = torch.zeros(1, 20, 60, 40); m[0, 5:15, 20:40, 15:25] = 1
+    y = _spatial(m, m, Turn())[1]
+    assert abs(y.sum() / m.sum() - 1) < 0.05
+    w, v = np.linalg.eigh(np.cov(np.argwhere(y[0].numpy() > 0)[:, 1:].T))
+    assert abs(np.degrees(np.arccos(abs(v[0, 1]))) - 30) < 3  # the long side turned by 30 degrees
+    assert abs(np.sqrt(w[1] / w[0]) - 2) < 0.15  # still a 2:1 box
+
+
+def test_prepare_brats_exclude_drops_used_and_renamed_cases(tmp_path):
+    from synth.prepare_brats import prepare
+    for k, name in enumerate(["A1", "A2", "B1", "B2", "B3"]):
+        case = tmp_path / "brats" / name; case.mkdir(parents=True)
+        seg = np.zeros((8, 8, 8), np.uint8); seg[: 1 if name == "B1" else k + 1] = 1  # B1 is A1 under another name
+        nib.save(nib.Nifti1Image(np.ones((8, 8, 8), np.float32), np.eye(4)), case / f"{name}_t2.nii.gz")
+        nib.save(nib.Nifti1Image(seg, np.eye(4)), case / f"{name}_seg.nii.gz")
+    assert prepare(tmp_path / "brats", tmp_path / "real", ["t2"], 2) == 2
+    assert prepare(tmp_path / "brats", tmp_path / "test", ["t2"], 10, exclude=tmp_path / "real") == 2
+    assert sorted(p.name for p in (tmp_path / "test").glob("*_img*")) == ["B2_img.nii.gz", "B3_img.nii.gz"]
+
+
+def test_pilot_end_to_end(tmp_path, monkeypatch):
+    """Pasted tumors come only from the run's own cases, the pilot resumes, and the summary recovers a known gain."""
+    import json
+    import pytest
+    from synth import carvemix, pilot, train
+    for folder, n, off in (("real", 10, 0), ("test", 2, 50)):
+        (tmp_path / folder).mkdir()
+        for k in range(n):
+            out, mask = insert_tumor(phantom((32, 32, 32)), seed=k + off, params=TumorParams(radius_range=(3, 5)))
+            nib.save(nib.Nifti1Image(out, np.eye(4)), tmp_path / folder / f"{folder}{k}_img.nii.gz")
+            nib.save(nib.Nifti1Image(mask, np.eye(4)), tmp_path / folder / f"{folder}{k}_mask.nii.gz")
+    (tmp_path / "healthy").mkdir()
+    nib.save(nib.Nifti1Image(phantom((32, 32, 32)), np.eye(4)), tmp_path / "healthy" / "h.nii.gz")
+    used, paste = [], carvemix.blend_paste
+    monkeypatch.setattr(carvemix, "blend_paste", lambda h, i, m, s: used.append(m.tobytes()) or paste(h, i, m, s))
+    for s in (0, 1):
+        used.clear()
+        carvemix.main(["--real", str(tmp_path / "real"), "--healthy", str(tmp_path / "healthy"), "--n", "6", "--seed", str(s), "--blend", "2",
+                       "--out", str(tmp_path / "blend" / f"seed{s}"), "--donor-fraction", "0.25", "--donor-seed", str(s)])
+        own = train.train_subset(train.split_real(train.load_pairs(tmp_path / "real"))[1], 0.25, s)
+        assert set(used) <= {np.asarray(nib.load(m).dataobj).tobytes() for _, m in own} and len(own) == 2
+    args = ["--real", str(tmp_path / "real"), "--test", str(tmp_path / "test"), "--synth", str(tmp_path / "blend"), "--steps", "2",
+            "--patch", "16", "16", "16", "--device", "cpu", "--out", str(tmp_path / "p.json")]
+    pilot.main(args + ["--seeds", "0"]); first = json.loads((tmp_path / "p.json").read_text())
+    pilot.main(args + ["--seeds", "0", "1"]); rows = json.loads((tmp_path / "p.json").read_text())["rows"]
+    assert rows[:3] == first["rows"] and len(rows) == 6 and all(len(r["dice_cases"]) == 4 for r in rows)
+    with pytest.raises(SystemExit):
+        pilot.main(args + ["--fraction", "0.5"])
+    rng = np.random.default_rng(0)
+    fake = [dict(arm=a, seed=s, old_test=[i < 20 for i in range(200)],
+                 dice_cases=(0.75 + 0.02 * (a == "blend") + rng.normal(0, 0.005) + 0.1 * np.sin(np.arange(200))).tolist())
+            for a in pilot.ARMS for s in range(5)]
+    r = pilot.summarize(fake, 500)[0]
+    assert abs(r["gain"] - 2) < 0.8 and r["ci_low"] < r["gain"] < r["ci_high"] and 0.1 < r["retrain_noise_sd"] < 1.2

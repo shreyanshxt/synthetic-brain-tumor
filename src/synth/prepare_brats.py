@@ -5,8 +5,13 @@
 
 Each case folder holds {case_name}_{t1,t1ce,t2,flair,seg} with either .nii or .nii.gz extension.
 The image is saved as (X, Y, Z, C); the mask keeps its label values (any value > 0 is tumor).
+
+--exclude FOLDER adds a random sample of cases that are not in FOLDER, for a separate test set. Cases are compared by
+name and by tumor mask, because the same patient can appear under two names (FeTS and BraTS share cases).
 """
 import argparse
+import hashlib
+import random
 from pathlib import Path
 import nibabel as nib
 import numpy as np
@@ -18,8 +23,26 @@ def find_file(case_dir, prefix, ext_options=(".nii.gz", ".nii")):
             return path
     raise FileNotFoundError(f"Could not find file with prefix '{prefix}' and extensions {ext_options} in {case_dir}")
 
-def prepare(brats, out, channels=("t1", "t1ce", "t2", "flair"), max_cases=None):
-    cases = sorted(p for p in Path(brats).iterdir() if p.is_dir())[:max_cases]
+def mask_id(path):
+    return hashlib.md5((np.asarray(nib.load(path).dataobj) > 0).tobytes()).hexdigest()
+
+def prepare(brats, out, channels=("t1", "t1ce", "t2", "flair"), max_cases=None, exclude=None):
+    cases = sorted(p for p in Path(brats).iterdir() if p.is_dir())
+    if exclude:
+        used = sorted(Path(exclude).glob("*_mask.nii.gz"))
+        names, seen = {p.name[:-len("_mask.nii.gz")] for p in used}, {mask_id(p) for p in used}
+        cases = [c for c in cases if c.name not in names]
+        random.Random(0).shuffle(cases)
+        fresh = []
+        for c in cases:
+            if max_cases is not None and len(fresh) == max_cases:
+                break
+            k = mask_id(find_file(c, f"{c.name}_seg"))
+            if k not in seen:
+                seen.add(k); fresh.append(c)
+        cases = fresh
+    else:
+        cases = cases[:max_cases]
     if not cases:
         raise FileNotFoundError(f"no case folders in {brats}")
     out = Path(out)
@@ -39,8 +62,9 @@ def main(argv=None):
     a.add_argument("--out", required=True)
     a.add_argument("--channels", nargs="+", default=["t1", "t1ce", "t2", "flair"])
     a.add_argument("--max-cases", type=int, default=None)
+    a.add_argument("--exclude", default=None, help="folder of prepared cases to leave out; samples --max-cases of the rest at random")
     a = a.parse_args(argv)
-    print(f"wrote {prepare(a.brats, a.out, a.channels, a.max_cases)} cases to {a.out}")
+    print(f"wrote {prepare(a.brats, a.out, a.channels, a.max_cases, a.exclude)} cases to {a.out}")
 
 if __name__ == "__main__":
     main()
