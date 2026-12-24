@@ -320,6 +320,9 @@ def test_prepare_brats_exclude_drops_used_and_renamed_cases(tmp_path):
         seg = np.zeros((8, 8, 8), np.uint8); seg[: 1 if name == "B1" else k + 1] = 1  # B1 is A1 under another name
         nib.save(nib.Nifti1Image(np.ones((8, 8, 8), np.float32), np.eye(4)), case / f"{name}_t2.nii.gz")
         nib.save(nib.Nifti1Image(seg, np.eye(4)), case / f"{name}_seg.nii.gz")
+    for name, ext in (("C1", "t2"), ("C2", "seg")):  # one file missing: skipped, not a crash
+        (tmp_path / "brats" / name).mkdir()
+        nib.save(nib.Nifti1Image(np.ones((8, 8, 8), np.float32), np.eye(4)), tmp_path / "brats" / name / f"{name}_{ext}.nii.gz")
     assert prepare(tmp_path / "brats", tmp_path / "real", ["t2"], 2) == 2
     assert prepare(tmp_path / "brats", tmp_path / "test", ["t2"], 10, exclude=tmp_path / "real") == 2
     assert sorted(p.name for p in (tmp_path / "test").glob("*_img*")) == ["B2_img.nii.gz", "B3_img.nii.gz"]

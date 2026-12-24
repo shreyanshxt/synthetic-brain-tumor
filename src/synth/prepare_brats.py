@@ -37,7 +37,12 @@ def prepare(brats, out, channels=("t1", "t1ce", "t2", "flair"), max_cases=None, 
         for c in cases:
             if max_cases is not None and len(fresh) == max_cases:
                 break
-            k = mask_id(find_file(c, f"{c.name}_seg"))
+            try:
+                seg = [find_file(c, f"{c.name}_{f}") for f in (*channels, "seg")][-1]
+            except FileNotFoundError as e:  # e.g. case 355 of BraTS 2020 and FeTS 2021 has a misnamed mask
+                print(f"skipping {c.name}: {e}")
+                continue
+            k = mask_id(seg)
             if k not in seen:
                 seen.add(k); fresh.append(c)
         cases = fresh
