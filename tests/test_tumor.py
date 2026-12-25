@@ -386,3 +386,30 @@ def test_fair_data_uses_only_the_runs_own_cases(tmp_path):
     before = {p: p.stat().st_mtime_ns for p in (tmp_path / "s").rglob("*.nii.gz")}
     fair_data.main(args)  # complete sets are kept
     assert before == {p: p.stat().st_mtime_ns for p in (tmp_path / "s").rglob("*.nii.gz")}
+
+
+def test_prepare_ucsf_drops_brats_patients_and_registers(tmp_path):
+    import pytest
+    pytest.importorskip("ants")
+    from scipy.ndimage import shift
+    from synth.prepare_ucsf import independent_patients, prepare
+    meta = tmp_path / "m.csv"
+    meta.write_text("ID,Sex,BraTS21 ID\nUCSF-PDGM-004,M,BraTS2021_00097\nUCSF-PDGM-005,F,\nUCSF-PDGM-006,F,\n"
+                    "UCSF-PDGM-0429_FU003d,M,BraTS2021_00557\nUCSF-PDGM-429,M,\nUCSF-PDGM-0433_FU007d,M,\nUCSF-PDGM-433,M,\n")
+    assert independent_patients(meta) == [5, 6, 433]  # 4 is in BraTS, 429 through its follow-up scan
+    brain, affine = phantom((64, 64, 64)), np.diag([-1.0, -1, 1, 1])
+    brain[20:30, 36:46, 24:40] *= 1.6  # asymmetric, so a wrong orientation would show
+    nib.save(nib.Nifti1Image(brain, affine), tmp_path / "ref.nii.gz")
+    vol, mask = insert_tumor(brain, seed=1, params=TumorParams(radius_range=(6, 8), tumors_per_scan=(1, 1)))
+    for name in ("0004", "0005", "0006", "0315", "0433", "0433_FU007d"):  # 0315 is not in the table, 0006 has only edema
+        d = tmp_path / "u" / f"UCSF-PDGM-{name}"; d.mkdir(parents=True)
+        seg = (np.where(mask == 3, 4, mask) if name != "0006" else np.where(mask > 0, 2, 0)).astype(np.uint8)
+        for data, kind in ((shift(vol, (3, -4, 2), order=1), "T2"), (shift(seg, (3, -4, 2), order=0), "tumor_segmentation")):
+            nib.save(nib.Nifti1Image(data[::-1].copy(), np.diag([1.0, -1, 1, 1])), d / f"UCSF-PDGM-{name}_{kind}.nii.gz")  # other orientation
+    assert prepare(tmp_path / "u", meta, tmp_path / "ref.nii.gz", tmp_path / "o") == 2
+    assert sorted(p.name for p in (tmp_path / "o").iterdir()) == [f"UCSF-PDGM-{n}_{k}.nii.gz" for n in ("0005", "0433") for k in ("img", "mask")]
+    m = np.asarray(nib.load(tmp_path / "o" / "UCSF-PDGM-0005_mask.nii.gz").dataobj)
+    assert 2 * ((m > 0) & (mask > 0)).sum() / ((m > 0).sum() + (mask > 0).sum()) > 0.85 and set(np.unique(m)) == {0, 1, 2, 4}
+    bad = tmp_path / "bad.csv"; bad.write_text("ID,BraTS21 ID\nUCSF-PDGM-004,\n")
+    with pytest.raises(ValueError):
+        independent_patients(bad)

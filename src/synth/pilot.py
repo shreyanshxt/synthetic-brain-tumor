@@ -74,6 +74,7 @@ def main(argv=None):
     a.add_argument("--steps", type=int, default=1500, help="steps per phase; every model gets two phases")
     a.add_argument("--patch", type=int, nargs=3, default=[128, 128, 128])
     a.add_argument("--device", default="cuda"); a.add_argument("--out", default="runs/pilot.json")
+    a.add_argument("--all-new", action="store_true", help="--real's held-out cases were never used before either: report one test set")
     a.add_argument("--report", action="store_true", help="only print the summary of --out")
     a = a.parse_args(argv)
     out = Path(a.out)
@@ -112,7 +113,7 @@ def main(argv=None):
                 per_case, trained = [], time.time()
                 d, h, e = evaluate(model, ((x.float(), m.float()) for x, m in cases), a.device, patch, per_case)
                 done["rows"].append(dict(arm=arm, seed=seed, n_first=len(first), dice=d, hd95=h, empty_pred_rate=e, dice_cases=per_case,
-                                         old_test=[i < len(old) for i in range(len(cases))],
+                                         old_test=[i < len(old) and not a.all_new for i in range(len(cases))],
                                          train_min=(trained - start) / 60, test_min=(time.time() - trained) / 60))
                 tmp = out.with_suffix(".tmp")
                 tmp.write_text(json.dumps(done)); os.replace(tmp, out)  # never leave a half-written file
