@@ -118,19 +118,23 @@ PYTHONPATH=src python -m synth.audit --real data/real --synth data/synth
 
 ## Results
 
-### Where things stand (24 Dec 2026)
+### Do synthetic tumors help? (matched tests, 25 Dec 2026)
 
-**No gain from synthetic tumors has been shown under a fair comparison so far.** The paper draft in [`paper/`](paper/) still says otherwise and is under revision.
+**Yes with 8 real cases, by a small margin. No gain was seen with 20.**
 
-| 25% real data, 5 seeds, 220 test cases | Dice |
-|---|---|
-| Real-only | 75.6 |
-| Real-only, trained a second time | 74.8 |
-| Pretrained on pasted real tumors (`blend`) | 74.8 (-0.8 against real-only, p = 0.28) |
+![Dice gain over real-only in the matched tests](results/fair_tests.png)
 
-In this test every model trains for the same number of steps, and tumors are pasted only from the 20 real cases that run trains on. The earlier runs behind the paper's table did neither: pretrained models got 3,000 steps against 1,500 for real-only, and synthetic tumors drew on all 80 labelled training cases. Data: [`results/fair_pilot_25.json`](results/fair_pilot_25.json); print the numbers with `PYTHONPATH=src python -m synth.pilot --out results/fair_pilot_25.json --report`.
+| Real cases per run | Pretrained on | Dice (real-only) | Gain, points (95% interval) | p |
+|---|---|---|---|---|
+| 8 (10%), 10 seeds | Generated tumors | 74.3 (72.3) | **+2.0** (0.6 to 3.4) | 0.017, corrected |
+| 8 (10%), 10 seeds | Pasted real tumors (`blend`) | 73.7 (72.3) | **+1.5** (0.2 to 2.7) | 0.028, corrected |
+| 20 (25%), 5 seeds | Pasted real tumors (`blend`) | 74.8 (75.6) | -0.8 (-2.5 to 1.0) | 0.28 |
 
-Generated tumors have not had a fair test yet. That test, at 10% real data with 10 seeds, is [`colab_fair_10.ipynb`](colab_fair_10.ipynb).
+Every model trains for the same number of steps, synthetic tumors are made only from the real cases of the same run, and testing uses 220 cases. Generated and pasted tumors do not differ (p = 0.37). HD95 does not improve.
+
+The two tests also differ in seeds and in synthetic cases per real case (5 at 10%, 1 at 25%), so they do not prove that the gain disappears because of the extra labels. Two of the 30 models at 10% (seed 0) ran on much slower hardware; without that seed both gains remain.
+
+Data: [`results/fair_10.json`](results/fair_10.json), [`results/fair_pilot_25.json`](results/fair_pilot_25.json). Print all numbers with `PYTHONPATH=src python -m synth.pilot --out results/fair_10.json --report`; redraw the figure with `python results/plot_fair.py`. The paper is in [`paper/`](paper/).
 
 ### Do the tumor's frequencies matter?
 
@@ -138,7 +142,7 @@ Generated tumors have not had a fair test yet. That test, at 10% real data with 
 
 No effect was detected. The three shape bands do not differ from each other (Friedman p = 0.74), and neither do the four texture conditions (p = 0.20). These comparisons are between synthetic conditions that all trained for the same number of steps, so the unequal steps do not bias them. They are small, though (6 seeds, 20 test cases): differences of 1 to 4 points could have been missed, so this is not proof that frequency is irrelevant.
 
-The gain of these conditions over real-only is not established. Averaged over all 10 it is +1.6 points against the first training of the real-only models and +0.2 (p = 0.51) against a second training of the same models. Data and tests: [`results/frequency_25pct.json`](results/frequency_25pct.json), `python results/plot_frequency.py`.
+This experiment cannot show a gain over real-only, because real-only trained for half as many steps. Averaged over all 10 it is +1.6 points against the first training of the real-only models and +0.2 (p = 0.51) against a second training of the same models. Data and tests: [`results/frequency_25pct.json`](results/frequency_25pct.json), `python results/plot_frequency.py`.
 
 ### First experiment (T1, mixing synthetic with real)
 
