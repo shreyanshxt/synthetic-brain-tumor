@@ -118,6 +118,7 @@ def main(argv=None):
                 tmp.write_text(json.dumps(done)); os.replace(tmp, out)  # never leave a half-written file
                 r = done["rows"][-1]
                 print(f"{arm} seed {seed}: Dice {d:.4f}, trained in {r['train_min']:.1f} min, tested in {r['test_min']:.1f} min", flush=True)
+    print(f"{len(done['rows'])} models finished (a gain needs at least 2 seeds)")
     for r in summarize(done["rows"]) if done["rows"] else []:
         print("\n" + "\n".join(f"{k}: {v:.3f}" if isinstance(v, float) else f"{k}: {v}" for k, v in r.items()))
 
