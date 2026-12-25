@@ -2,7 +2,8 @@
 
 Part of UCSF-PDGM is also in BraTS 2021. TCIA's metadata CSV names those cases in its "BraTS21 ID" column; every patient
 with such an ID on any of their scans is left out, and so is any case the CSV does not list. The rest is rigidly
-registered onto the BraTS grid (as BraTS does with its own cases), so healthy scans and tumors line up as before.
+registered onto the BraTS grid (as BraTS does with its own cases), so healthy scans and tumors line up as before. Tumors
+without a usable core (mostly low-grade gliomas) are left out too: synth.shapes cannot learn a shape from them.
 
   python -m synth.prepare_ucsf --metadata UCSF-PDGM-metadata_v5.csv --list            # the cases that may be used
   python -m synth.prepare_ucsf --metadata ... --ucsf UCSF/ --reference data/healthy/x.nii.gz --out data/ucsf
@@ -17,6 +18,8 @@ from pathlib import Path
 
 import nibabel as nib
 import numpy as np
+
+from synth.shapes import radial_maps
 
 
 def case_key(name):
@@ -67,8 +70,10 @@ def prepare(ucsf, metadata, reference, out, min_overlap=0.8):
             if t2 is None or seg is None:
                 print(f"left out {stem}: T2 or tumor mask is missing"); continue
             img, mask, overlap = register(t2, seg, reference)
-            if not mask.any() or overlap < min_overlap:
-                print(f"left out {stem}: " + ("no tumor in the mask" if not mask.any() else f"registration failed ({overlap:.2f})")); continue
+            if overlap < min_overlap:
+                print(f"left out {stem}: registration failed ({overlap:.2f})", flush=True); continue
+            if radial_maps(mask, core_labels=(1, 4)) is None:
+                print(f"left out {stem}: no usable tumor core", flush=True); continue
             for data, path in ((img, img_out), (mask, mask_out)):
                 tmp = path.with_name("tmp_" + path.name.replace("_img", "").replace("_mask", ""))
                 nib.save(nib.Nifti1Image(data, affine), tmp); os.replace(tmp, path)
