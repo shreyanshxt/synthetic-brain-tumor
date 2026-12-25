@@ -90,6 +90,8 @@ To see how this works on one tumor (boundary and frequency heatmaps of a real tu
 
 [`colab_fair_pilot.ipynb`](colab_fair_pilot.ipynb) is a small matched test of real-only against pasted real tumors: equal training steps, donors limited to each run's own real cases, augmentation, and 200 test cases (`python -m synth.pilot`). [`colab_fair_10.ipynb`](colab_fair_10.ipynb) repeats it at 10% real data with 10 seeds and adds generated tumors whose shape and texture libraries come only from each run's own real cases (`python -m synth.fair_data`).
 
+[`colab_fair_ucsf.ipynb`](colab_fair_ucsf.ipynb) repeats the 10% test on a second dataset, UCSF-PDGM, using only the 199 patients that TCIA does not list as BraTS 2021 cases (`python -m synth.prepare_ucsf`). It has not been run yet.
+
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
 ![Tumor Inserted](axial_slice.png)
