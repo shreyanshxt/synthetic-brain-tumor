@@ -8,6 +8,7 @@ pytest==9.2.0
 antspyx==0.6.3
 torchio==1.2.1
 monai==1.6.2
+nnunetv2==2.9.2
 torch==2.15.0
 scikit-learn==1.10.0
 optuna==5.1.0

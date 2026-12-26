@@ -73,6 +73,7 @@ def main(argv=None):
     a.add_argument("--fraction", type=float, default=0.25); a.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     a.add_argument("--steps", type=int, default=1500, help="steps per phase; every model gets two phases")
     a.add_argument("--patch", type=int, nargs=3, default=[128, 128, 128])
+    a.add_argument("--net", choices=["small", "nnunet"], default="small", help="nnunet: nnU-Net's network and training recipe (synth.nnunet)")
     a.add_argument("--device", default="cuda"); a.add_argument("--out", default="runs/pilot.json")
     a.add_argument("--all-new", action="store_true", help="--real's held-out cases were never used before either: report one test set")
     a.add_argument("--report", action="store_true", help="only print the summary of --out")
@@ -83,11 +84,15 @@ def main(argv=None):
         import time
         import torch
         from synth.train import evaluate, fit, load, load_pairs, split_real, train_subset
+        if a.net == "nnunet":
+            from synth.nnunet import fit
         if a.device == "cuda" and not torch.cuda.is_available():
             raise SystemExit("No GPU found. In Colab: Runtime > Change runtime type > GPU, then reconnect and re-run.")
         old, pool = split_real(load_pairs(a.real))
         test = old + load_pairs(a.test)
         config = dict(fraction=a.fraction, steps=a.steps, patch=a.patch, test=[p.name for p, _ in test])
+        if a.net != "small":
+            config["net"] = a.net  # files from before this option have no such entry
         if done.setdefault("config", config) != config:
             raise SystemExit(f"{out} was made with other settings or test cases: rename it, or change the settings back")
         out.parent.mkdir(parents=True, exist_ok=True)
