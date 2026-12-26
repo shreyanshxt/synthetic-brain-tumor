@@ -19,18 +19,29 @@
 \maketitle
 
 \begin{abstract}
-Synthetic tumors inserted into healthy scans are a popular remedy for scarce segmentation labels, but reported gains are small and often come from comparisons in which the synthetic arm also trains longer or draws on tumors that the baseline never sees. We build a procedural generator for brain MRI whose tumor shape (spherical-harmonic degree bands), texture (bands of the tumor power spectrum) and placement can each be controlled, and test it in two steps on T2 MRI. An exploratory study on BraTS 2021 of 13 generated conditions and two copy-paste baselines finds no detectable difference between shape bands (Friedman $p=0.74$) or texture conditions ($p=0.20$), and no relation between realism and Dice. Matched tests then compare pretraining on synthetic cases with real-only training under equal optimizer steps, with synthetic tumors derived only from the real cases of the same run. On BraTS with 8 labeled cases (10 seeds, 220 test cases), generated tumors raise Dice by 2.0 points (95\% $t$-interval 0.6 to 3.4, Holm $p=0.017$) and pasted real tumors by 1.5 (0.2 to 2.7, Holm $p=0.028$). A repeat on UCSF-PDGM patients who are not in BraTS (15 seeds, 79 test cases) does not confirm this: generated tumors gain 0.8 points (0.02 to 1.52), which is not significant after correction (Holm $p=0.088$) and whose bootstrap interval over seeds and cases includes zero; pasted tumors gain 0.2 ($-0.3$ to 0.8, $p=0.38$). With 20 labeled BraTS cases (5 seeds), pasted tumors give no gain ($-0.8$, $-2.5$ to 1.0). On the 20 test cases of our exploratory study the same BraTS models would have reversed both conclusions. Any benefit is small and was not confirmed on a second dataset, so matched budgets, large test sets and many seeds decide what is found.
-\keywords{Synthetic data \and Tumor synthesis \and Brain tumor segmentation \and Data augmentation \and Copy-paste}
+Synthetic tumors inserted into healthy scans are a popular remedy for scarce segmentation labels, but the reported gains are small and easy to produce by accident: the synthetic arm may train longer than its baseline, or draw on tumors the baseline never sees. We test whether synthetic tumors help once these advantages are removed. A 3D U-Net gets 8 labeled T2 scans and is pretrained either on those scans again (real-only), on real tumors pasted into healthy brains, or on tumors from a procedural generator. All arms take the same number of optimizer steps, and all synthetic tumors derive from the same 8 scans. On BraTS 2021 (10 seeds, 220 test cases), generated tumors raise Dice by 2.0 points (95\% interval 0.6 to 3.4, Holm-adjusted $p=0.017$) and pasted tumors by 1.5 (0.2 to 2.7, $p=0.028$). On UCSF-PDGM patients who are not in BraTS (15 seeds, 79 test cases), the gains are 0.8 (0.0 to 1.5, $p=0.088$) and 0.2 ($-0.3$ to 0.8, $p=0.38$), so the benefit is not confirmed. With 20 labeled BraTS scans, pasted tumors show no gain. Subsampling our own results shows how fragile such findings are: the 2.0-point gain is significant in only 62\% of random 20-case test sets and with only 19\% of three-seed subsets. An exploratory study of 13 generator settings finds no detectable effect of tumor shape, texture or realism. Any benefit is small, and detecting effects of this size takes large test sets and many seeds.
+\keywords{Synthetic data \and Tumor synthesis \and Brain tumor segmentation \and Data augmentation \and Copy-paste \and Evaluation}
 \end{abstract}
 
 \section{Introduction}
-Pixel-level tumor labels are expensive, so many works train segmenters on synthetic tumors placed into healthy anatomy, from early simulation~\cite{prastawa2009simulation} and GAN-based synthesis~\cite{shin2018medical,bowles2018gan,akbar2023brain} to hand-crafted and learned procedural models in CT~\cite{hu2023label,chen2024towards,lai2024pixel,chen2025scaling} and MRI~\cite{dong2025healthy,trombetta2026otlesmix}. Reported gains on brain MRI are small, from about $-3$ to $+1.2$ Dice points~\cite{akbar2023brain,shin2018medical,dong2025healthy}, and two questions are seldom separated: \emph{which} properties of a synthetic tumor matter, and whether a generator does better than copying real tumors~\cite{zhang2021carvemix,yang2021tumorcp,ghiasi2020copypaste}. Gains of this size are also easy to produce by accident. They are close to the variation between training seeds, and a synthetic arm often differs from its baseline in more than the synthetic data: it may train for more steps, or its tumors may come from labeled cases that the baseline is not given.
+Pixel-level tumor labels are expensive, so many works train segmenters on synthetic tumors, from early simulation~\cite{prastawa2009simulation} and synthesis with GANs and diffusion models~\cite{shin2018medical,bowles2018gan,akbar2024brain} to hand-crafted and learned generators in CT~\cite{hu2023label,chen2024towards,lai2024pixel,chen2025scaling} and MRI~\cite{dong2025healthy,trombetta2026otlesmix}, or simply paste real lesions into other scans~\cite{zhang2021carvemix,yang2021tumorcp,ghiasi2021copypaste}. When synthetic images are added to real brain MRI and the baseline already uses standard augmentation, the reported effects are modest: about $+1$ Dice point with a GAN~\cite{shin2018medical}, between about $-7$ and $+1$ across five GANs and diffusion models and two networks~\cite{akbar2024brain}, and up to $+1.7$ (mean over tumor regions) with tumors fabricated in healthy scans~\cite{dong2025healthy}. The case for synthetic lesions should be strongest when labels are few. In spinal cord MRI, for example, a parametric method raised lesion detection (FROC score) from 0.46 to 0.52 with 17 labeled scans~\cite{walsh2025lesionscynth}.
 
-We address this in two steps. An \emph{exploratory study} varies the tumor while keeping training fixed. Our generator describes shape by spherical harmonics (SH) fitted to real tumor boundaries~\cite{brechbuhler1995parametrization,kazhdan2003rotation} and renews chosen degree bands; it paints texture from bands of the real tumor power spectrum, in the spirit of Fourier-domain style transfer~\cite{yang2020fda}; and it optionally places tumors anatomically. \emph{Matched tests} then ask whether synthetic tumors help at all: every model gets the same number of optimizer steps and the same augmentation, and synthetic tumors are derived only from the real cases that the same run trains on.
+Effects of this size are easy to produce by accident. A synthetic arm can differ from its baseline in more than the synthetic data: it may train for more steps, or its tumors may come from labeled cases that the baseline is not given. Both happened in our own exploratory study (Sect.~\ref{sec:explore}). The effects are also close to the variation between training seeds and between test sets. This is a general problem in medical segmentation: many claimed architecture gains disappear against a properly configured baseline~\cite{isensee2024revisited}, and with common test-set sizes (median 62 images) more than half of the segmentation papers in a recent analysis had an estimated probability above 5\% that their claim of outperformance is false~\cite{christodoulou2025false}.
 
-\textbf{Contributions.} (1) A frequency-controlled tumor generator, and a comparison of 13 generated conditions and two copy-paste baselines that finds no detectable effect of frequency content or realism. (2) Matched tests in which pretraining on generated or pasted tumors improves segmentation with 8 labeled cases on BraTS, but not significantly on a second dataset, while pasted tumors show no gain with 20 labeled cases. (3) Evidence that a 20-case test set reverses both BraTS conclusions, and that retraining the same baseline moves its mean by as much as the effects usually reported. Code and notebooks are public.\footnote{Repository link withheld for review.}
+We therefore ask a narrow question under controlled conditions: \emph{with 8 labeled scans, does pretraining on synthetic tumors beat spending the same training steps on the real scans alone?} Every arm gets the same number of optimizer steps and the same augmentation, and every synthetic tumor derives from the 8 scans that the run already has.
+
+\textbf{Contributions.} (1) A matched test on two datasets that share no patients. Generated and pasted tumors both improve Dice on BraTS, by 2.0 and 1.5 points, but neither gain is confirmed on UCSF-PDGM. (2) A quantification of how the BraTS conclusions depend on the number of test cases and seeds. (3) A procedural generator whose shape, texture and placement can be controlled separately, and an exploratory comparison in which neither these properties nor realism had a detectable effect on Dice. Code, per-case results and notebooks are public.\footnote{Repository link withheld for review.}
 
 \section{Methods}
+\subsection{Matched test}\label{sec:protocol}
+Each run draws a small set of real labeled cases, chosen by its seed, and trains a network in two phases of 1{,}500 optimizer steps. Only the data of the first phase differs between arms:
+\begin{itemize}
+\item \textbf{real-only}: the run's real cases, as in the second phase;
+\item \texttt{blend}: healthy scans with pasted real tumors;
+\item \texttt{generated}: the same healthy scans with generated tumors.
+\end{itemize}
+The second phase uses the run's real cases in every arm. The donors of \texttt{blend} and the shape and texture statistics of \texttt{generated} come only from these real cases, so the synthetic arms see no additional tumor. What they do receive in addition is unlabeled healthy scans. We pretrain rather than mix because mixing lowered Dice in the exploratory study (Sect.~\ref{sec:explore}).
+
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}[node distance=4mm and 4mm, every node/.style={font=\scriptsize, align=center}, box/.style={draw, rounded corners=2pt, minimum height=9mm, text width=24mm, fill=gray!8}, arr/.style={-{Stealth[length=1.6mm]}}]
@@ -44,31 +55,32 @@ We address this in two steps. An \emph{exploratory study} varies the tumor while
 \draw[arr] (bank) -- (sh); \draw[arr] (sh) -- (band); \draw[arr] (band) -- (paint);
 \draw[arr] (paint) -- (place); \draw[arr] (place) -- (host); \draw[arr] (host) -- (pre);
 \end{tikzpicture}
-\caption{Generator and training protocol. Shape, texture and placement are switched on and off independently to form the conditions of Table~\ref{tab:explore}.}
+\caption{Generator and training protocol. In the matched tests the masks come only from the real cases of the same run. The exploratory study switches shape, texture and placement on and off independently.}
 \label{fig:pipeline}
 \end{figure}
 
-\subsection{Frequency-controlled tumor generator}
-\textbf{Shape.} For each real tumor in the source set (Sect.~\ref{sec:protocol}) we compute, from its centroid, the radial extent of three nested layers (necrotic core, tumor core, whole tumor) on a Fibonacci sphere and fit real SH coefficients up to degree $\ell=10$~\cite{brechbuhler1995parametrization}. A new shape starts from a randomly rotated real tumor and replaces the coefficients of a chosen degree band with random ones drawn with the real per-degree power, so the rotation-invariant energy spectrum~\cite{kazhdan2003rotation} is preserved on average. Bands are low ($\ell=1$--3: size and elongation), mid (4--6: broad lobes) and high (7--10: fine lobes). Baselines are ellipsoids (\texttt{round}) and unchanged rotated real shapes (\texttt{copy}).
+\textbf{BraTS.} We use the T2 channel and the whole-tumor label of BraTS 2021~\cite{menze2015brats,baid2021brats}. Each run draws 8 cases from a pool of 80 (10 seeds) and pretrains on 40 synthetic cases. The test set has 220 cases: 200 never used before and 20 that had served as the test set of the exploratory study.
+
+\textbf{UCSF.} We repeat the test on UCSF-PDGM~\cite{calabrese2022ucsf}, gliomas from one hospital. It shares patients with BraTS 2021, so we drop every patient whom its metadata link to a BraTS 2021 case, leaving 199 of 495. We also drop 80 cases whose largest tumor has too small a core ($<$200 voxels) for the generator's shape fit; nearly all are WHO grade 2 or 3. Of the remaining 119 cases, 94 are IDH-wildtype grade 4. They are rigidly registered to the BraTS grid. Each run draws 8 cases from a pool of 40, and the other 79 are the test set. Everything else is unchanged except for 15 seeds, chosen in advance to give about 80\% power for a 1.5-point gain.
+
+\textbf{More labels.} An earlier matched test on BraTS uses 20 labeled cases, 5 seeds and the same 220 test cases. It compares \texttt{blend} (20 synthetic cases) with real-only and trains real-only a second time to measure retraining noise. It has no \texttt{generated} arm.
+
+\textbf{Healthy scans.} Hosts are 15 IXI T2 scans, skull-stripped with HD-BET~\cite{isensee2019hdbet} and registered to the BraTS grid with ANTs~\cite{avants2011ants}. Skipping this step lets a classifier separate real from synthetic cases almost perfectly (AUC 0.997).
+
+\textbf{Network and training.} The segmenter is a MONAI~\cite{cardoso2022monai} residual 3D U-Net~\cite{cicek2016unet} (16--128 channels), trained with Dice + cross-entropy, Adam ($10^{-3}$, polynomial decay in each phase) and $128^3$ native-resolution patches. All arms use nnU-Net-style augmentation~\cite{isensee2021nnunet}: mirroring, rotation, scaling, noise, blur, brightness, contrast, low resolution and gamma.
+
+\textbf{Statistics.} The primary outcome is mean Dice over all test cases. The comparisons, seeds and primary outcome of each test were fixed before it ran. Gains are paired by seed, and hence by real subset. Intervals in the text are 95\% $t$-intervals over seeds, which treat the test cases as fixed; $p$-values come from the matching paired $t$-tests, Holm-corrected~\cite{holm1979} over the two comparisons of each 8-case test ($p_H$). Table~\ref{tab:matched} adds a percentile bootstrap that resamples seeds and test cases together (10{,}000 times) and so also covers the choice of test cases. To see how the conclusions depend on study size, we repeat the paired $t$-test on 10{,}000 random subsets of the 220 test cases and on every subset of 3 or 5 of the 10 seeds. This last analysis is post hoc and uncorrected.
+
+\subsection{Synthetic tumors}\label{sec:gen}
+We compare two sources of synthetic tumors, both inserted into the same healthy scans: a procedural generator and copy-paste of real tumors (Fig.~\ref{fig:pipeline}, \ref{fig:examples}).
+
+\textbf{Shape.} For each real tumor in the source set (Sect.~\ref{sec:protocol}) we compute, from its centroid, the radial extent of three nested layers (necrotic core, tumor core, whole tumor) on a Fibonacci sphere and fit real SH coefficients up to degree $\ell=10$~\cite{brechbuhler1995parametrization}. A new shape starts from a randomly rotated real tumor and replaces the coefficients of a chosen degree band with random ones drawn with the real per-degree power, so the rotation-invariant energy spectrum~\cite{kazhdan2003rotation} is preserved on average. In the matched tests \texttt{generated} mixes the coefficients of all degrees $\ell\ge1$ with random ones at equal power, uses the low texture band and places tumors anatomically (both described below); the exploratory study also replaces single bands completely. Bands are low ($\ell=1$--3: size and elongation), mid (4--6: broad lobes) and high (7--10: fine lobes). Baselines are ellipsoids (\texttt{round}) and unchanged rotated real shapes (\texttt{copy}).
 
 \textbf{Texture.} From the same tumors we measure, per layer, the mean offset from normal tissue and the contrast (both relative to the brain's 99th intensity percentile) and the radially averaged 3D power spectrum of the tumor texture. Layers are painted at the real level and replace the underlying tissue, with Gaussian random texture of the real spectrum, either the whole spectrum or a band of it (low: 0--0.1 cycles/voxel; high: 0.1--0.5).
 
 \textbf{Placement.} Without placement, centres are drawn anywhere in the brain. With placement, the core centre is kept at least half a core radius from CSF (brightest 10\% of smoothed brain intensity on T2) and the core on one side of the midline.
 
 \textbf{Copy-paste baselines.} \texttt{carvemix} follows CarveMix~\cite{zhang2021carvemix}: a real tumor is carved with a random signed-distance margin, taking some donor tissue with it. \texttt{blend} pastes only the real tumor and feathers its boundary with a Gaussian alpha ($\sigma=2$ voxels). Both rescale donor intensity to the host by the 99th percentile and keep the donor's position, since hosts are registered to the BraTS grid. Unlike the original CarveMix, which mixes tumors between labelled patient scans, both baselines paste into the same healthy IXI hosts as the generator, with the same number of cases per run; they are therefore matched controls for the generator rather than a reproduction of the published method.
-
-\subsection{Data, model and protocols}\label{sec:protocol}
-We use BraTS 2021~\cite{menze2015brats,baid2021brats}, T2 channel, whole-tumor label; a second dataset is described below. From 100 cases, 20 are held out for testing and 80 form the labeled pool; a run uses a random 10\%, 25\% or 50\% of it (8, 20 or 40 cases), chosen by its seed. Hosts are 15 IXI T2 scans, skull-stripped with HD-BET~\cite{isensee2019hdbet} and registered to the BraTS grid with ANTs~\cite{avants2011ants}; skipping this step lets a classifier separate real from synthetic cases almost perfectly (AUC 0.997). The segmenter is a MONAI~\cite{cardoso2022monai} residual 3D U-Net~\cite{cicek2016unet} (16--128 channels) trained with Dice + cross-entropy, Adam ($10^{-3}$) and $128^3$ native-resolution patches. In \textbf{pretrain}, a model trains on synthetic cases and is then fine-tuned on the real ones; in \textbf{mix}, it trains once on both together.
-
-\textbf{Exploratory study.} All conditions run at 10\% and 25\% with 6 seeds, five of them with 10. Each training phase has 1{,}500 steps at a fixed learning rate without augmentation, and each run uses as many synthetic as real cases (\texttt{\_x5}: five times as many). \texttt{ptl\_blend} pretrains on \texttt{place\_tex\_low} and \texttt{blend} cases together, and these two conditions are also run at 50\% (6 seeds). Tumor statistics and donors come from all 80 pool cases. Pretrained models have two phases and real-only has one, so this study compares synthetic conditions with each other fairly, but \emph{not} with real-only. We compare conditions on seeds 0--5 with Friedman and paired $t$-tests, uncorrected.
-
-\textbf{Matched tests.} Three things change. (i) Every model has two phases of 1{,}500 steps; real-only spends the first one on the same real cases it is later fine-tuned on. (ii) The shape bank, texture statistics and paste donors come only from the real cases of the same run. (iii) We add 200 BraTS cases never used before to the 20 earlier test cases, giving 220. All arms also use nnU-Net-style augmentation~\cite{isensee2021nnunet} (mirroring, rotation, scaling, noise, blur, brightness, contrast, low resolution, gamma) and a polynomial learning-rate decay in each phase. At 25\% we compare \texttt{blend} (20 synthetic cases) with real-only on 5 seeds and train real-only a second time to measure retraining noise. At 10\% we compare \texttt{blend} and \texttt{generated}, which uses the settings of \texttt{place\_tex\_low} (40 synthetic cases each), with real-only on 10 seeds. The 25\% test was run first; the comparisons, seeds and primary outcome (mean Dice over all 220 cases) of each test were fixed before it ran.
-
-\textbf{Second dataset.} We repeat the 8-case test on UCSF-PDGM~\cite{calabrese2022ucsf}, gliomas from one hospital. It shares patients with BraTS 2021, so we drop every patient whom its metadata link to a BraTS 2021 case, leaving 199 of 495. We also drop 80 cases whose largest tumor has too small a core ($<$200 voxels) for the generator's shape fit; nearly all are WHO grade 2 or 3. Of the remaining 119 cases, 94 are IDH-wildtype grade 4. They are rigidly registered to the BraTS grid. Each run draws 8 cases from a pool of 40, and the other 79 are the test set. Everything else is unchanged except for 15 seeds, chosen in advance to give about 80\% power for a 1.5-point gain.
-
-\textbf{Statistics.} Gains are paired by seed, and hence by real subset. Intervals in the text are 95\% $t$-intervals over seeds, which treat the test cases as fixed; $p$-values come from the matching paired $t$-tests, Holm-corrected~\cite{holm1979} over the two comparisons of each 8-case test. Table~\ref{tab:matched} adds a percentile bootstrap that resamples seeds and test cases together (10{,}000 times) and so also covers the choice of test cases. \textbf{Realism} is the cross-validated AUC of a logistic-regression classifier on intensity-histogram and edge features of real versus synthetic tumors (0.5 = indistinguishable).
-
-\section{Results}
 
 \begin{figure}[t]
 \centering
@@ -77,60 +89,16 @@ We use BraTS 2021~\cite{menze2015brats,baid2021brats}, T2 channel, whole-tumor l
 \label{fig:examples}
 \end{figure}
 
-\subsection{Exploratory study: which tumor properties matter?}
+\subsection{Exploratory study}\label{sec:explore-methods}
+Before the matched tests we compared 13 generator settings and the two copy-paste baselines on BraTS with 8 and 20 labeled cases, 20 test cases and 6 to 10 seeds. Each training phase has 1{,}500 steps at a fixed learning rate without augmentation. Pretrained models have two phases and real-only has one, and tumor statistics and donors come from all 80 pool cases. This study therefore compares synthetic conditions with each other fairly, but \emph{not} with real-only. We compare conditions on seeds 0--5 with Friedman and paired $t$-tests, uncorrected. \textbf{Realism} is the cross-validated AUC of a logistic-regression classifier on intensity-histogram and edge features of real versus synthetic tumors (0.5 = indistinguishable). The matched tests use \texttt{place\_tex\_low} as \texttt{generated}, a setting fixed after this study.
+
+\section{Results}
+\subsection{Do synthetic tumors help with 8 labeled cases?}
 \begin{table}[t]
-\caption{Exploratory study: Dice (mean $\pm$ s.d.\ over seeds) on 20 test cases, pretrain arm unless noted. Synthetic conditions are comparable with each other. $^\dagger$Real-only trained for half as many steps and is given for reference only. AUC: realism audit (0.5 = indistinguishable from real).}
-\label{tab:explore}
-\centering\scriptsize
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{@{}l l r r r r@{}}
-\toprule
-Group & Condition & 25\% real & Seeds & 10\% real & AUC \\
-\midrule
-Reference & real-only$^\dagger$ & $0.778$ & 10 & $0.745$ & -- \\
- & \texttt{sh\_all}, mix arm & $0.724\pm0.030$ & 6 & $0.733\pm0.034$ & 0.96 \\
-\midrule
-Shape & \texttt{round} & $0.782\pm0.013$ & 6 & $0.763\pm0.022$ & 0.89 \\
- & \texttt{copy} & $0.787\pm0.016$ & 10 & $0.766\pm0.020$ & 0.94 \\
- & \texttt{sh\_low} ($\ell$ 1--3) & $0.781\pm0.028$ & 6 & $0.762\pm0.024$ & 0.95 \\
- & \texttt{sh\_mid} ($\ell$ 4--6) & $0.791\pm0.013$ & 10 & $0.758\pm0.028$ & 0.95 \\
- & \texttt{sh\_high} ($\ell$ 7--10) & $0.790\pm0.010$ & 6 & $0.763\pm0.023$ & 0.94 \\
- & \texttt{sh\_all} ($\ell$ 1--10) & $0.789\pm0.015$ & 6 & $0.759\pm0.022$ & 0.96 \\
-\midrule
-Texture & \texttt{tex\_flat} & $0.797\pm0.006$ & 6 & $0.755\pm0.022$ & 0.94 \\
- & \texttt{tex\_low} & $0.801\pm0.014$ & 6 & $0.755\pm0.044$ & 0.90 \\
- & \texttt{tex\_high} & $0.789\pm0.011$ & 6 & $0.764\pm0.023$ & 0.98 \\
- & \texttt{tex\_all} & $0.780\pm0.027$ & 6 & $0.761\pm0.036$ & 0.96 \\
-\midrule
-Placement & \texttt{place} & $0.782\pm0.041$ & 6 & $0.768\pm0.019$ & 0.95 \\
- & \texttt{place\_sh\_low} & $0.778\pm0.029$ & 6 & $0.769\pm0.021$ & 0.94 \\
- & \texttt{place\_tex\_low} & $0.791\pm0.025$ & 10 & $0.759\pm0.025$ & 0.89 \\
-\midrule
-Paste & \texttt{carvemix} & $0.772\pm0.039$ & 10 & $0.757\pm0.023$ & 0.76 \\
- & \texttt{blend} & $0.798\pm0.011$ & 10 & $0.753\pm0.017$ & 0.53 \\
-\midrule
-Combined & \texttt{ptl\_blend} & $0.801\pm0.013$ & 6 & $0.762\pm0.017$ & 0.64 \\
-\midrule
-Scale 5$\times$ & \texttt{place\_tex\_low\_x5} & $0.773\pm0.021$ & 6 & $0.750\pm0.027$ & 0.89 \\
- & \texttt{blend\_x5} & $0.805\pm0.009$ & 6 & $0.763\pm0.020$ & 0.53 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\textbf{No frequency band stands out.} At 25\% the three shape bands do not differ (Friedman $p=0.74$; all pairwise differences within 1.1 points, $p\ge0.36$), nor do the four texture conditions ($p=0.20$) or all ten shape and texture conditions together ($p=0.43$). With 6 seeds and 20 test cases the pairwise intervals reach about 1 to 4 points, so smaller effects cannot be excluded. The order of the conditions also changes between 10\% and 25\% (Table~\ref{tab:explore}).
-
-\textbf{Realism does not predict Dice.} Across the 13 generated conditions, realism and Dice gain are unrelated (Spearman $\rho=-0.10$, $p=0.74$ at 25\%; $\rho=0.14$, $p=0.65$ at 10\%). Pasted tumors are nearly indistinguishable from real ones (AUC 0.53) and generated tumors are easily told apart (0.89--0.98), yet \texttt{place\_tex\_low} and \texttt{blend} do not differ at any label count ($p\ge0.44$; at 50\% they reach 0.813 and 0.809).
-
-\textbf{Mixing hurts.} Training on real and synthetic cases together lowered Dice by 4.8 points at 25\% against real-only with the same number of steps ($p=0.008$, uncorrected), so the matched tests use pretraining. One caution about scale also came out of this study: five times more generated tumors did worse than the standard number at 25\% ($-2.6$, $p=0.04$, uncorrected). The matched test below, which uses five synthetic cases per real one, does not repeat that failure at 10\%.
-
-\textbf{The baseline is as noisy as the effects.} Retraining the six real-only models at 25\% with identical seeds and settings moved their mean from 0.772 to 0.786. Against the first training, the 13 generated conditions gain 1.6 points on average ($p=0.02$); against the second, 0.2 ($p=0.74$). Together with the unequal steps, this is why we do not interpret gains over real-only from this study.
-
-\subsection{Matched tests: do synthetic tumors help?}
-\begin{table}[t]
-\caption{Matched tests: equal steps, synthetic tumors derived only from the run's own real cases. Gain: Dice points over real-only, paired by seed. CI: 95\% $t$-interval over seeds; bootstrap: 95\% interval resampling seeds and cases. $p_H$: Holm over the two comparisons of each 8-case test.}
+\caption{Matched tests: equal steps, synthetic tumors derived only from the run's own real cases. Gain: Dice points over real-only, paired by seed. CI: 95\% $t$-interval over seeds; bootstrap: 95\% interval resampling seeds and cases. $p_H$: Holm over the two comparisons of each 8-case test on that set of test cases. ``Earlier 20'': the test cases of the exploratory study.}
 \label{tab:matched}
 \centering\scriptsize
-\setlength{\tabcolsep}{2.8pt}
+\setlength{\tabcolsep}{2.3pt}
 \begin{tabular}{@{}l l r r c c r r c@{}}
 \toprule
 Test cases & Arm & Dice & Gain & CI & Bootstrap & $p$ & $p_H$ & Seeds up \\
@@ -159,7 +127,7 @@ Earlier 20 & \texttt{blend} & 80.0 & $+0.7$ & $0.2$ to $1.2$ & $-0.5$ to $2.5$ &
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.78\linewidth, height=5.6cm, xmin=-4, xmax=7, ymin=0.4, ymax=6.6, y dir=reverse,
+\begin{axis}[width=0.76\linewidth, height=5.6cm, xmin=-4, xmax=7, ymin=0.4, ymax=6.6, y dir=reverse,
   xlabel={Dice gain over real-only (points)}, ytick={1,2,3,4,5,6},
   yticklabels={{\texttt{generated}, BraTS, 8 labeled},{\texttt{generated}, UCSF, 8 labeled},{\texttt{blend}, BraTS, 8 labeled},{\texttt{blend}, UCSF, 8 labeled},{\texttt{blend}, BraTS, 20 labeled},{real-only again, BraTS, 20 labeled}},
   label style={font=\scriptsize}, tick label style={font=\scriptsize}, xmajorgrids, grid style={gray!20}]
@@ -177,22 +145,75 @@ Earlier 20 & \texttt{blend} & 80.0 & $+0.7$ & $0.2$ to $1.2$ & $-0.5$ to $2.5$ &
 \label{fig:matched}
 \end{figure}
 
-\textbf{With 8 labeled BraTS cases, synthetic tumors help.} Generated tumors raise Dice by 2.0 points and pasted tumors by 1.5, both significant after correction (Table~\ref{tab:matched}, Fig.~\ref{fig:matched}). One seed, whose real-only model is unusually weak (62.7), contributes the largest gains; without it the gains are 1.6 and 1.1 ($p=0.009$ and $0.047$, post hoc). On the 200 new cases alone they are 2.2 and 1.5. HD95 does not improve (real-only 21.0, \texttt{blend} 21.1, \texttt{generated} 21.2 voxels).
+\textbf{On BraTS, yes.} Generated tumors raise Dice by 2.0 points and pasted tumors by 1.5, both significant after correction (Table~\ref{tab:matched}, Fig.~\ref{fig:matched}). One seed, whose real-only model is unusually weak (62.7), contributes the largest gains; without it the gains are 1.6 and 1.1 ($p=0.009$ and $0.047$, post hoc). On the 200 new cases alone they are 2.2 and 1.5. HD95 does not improve (real-only 21.0, \texttt{blend} 21.1, \texttt{generated} 21.2 voxels).
 
-\textbf{On UCSF the gain is not confirmed.} Generated tumors gain 0.8 points ($t$-interval 0.02 to 1.52), which is not significant after the planned correction ($p_H=0.088$), and the bootstrap interval includes zero ($-0.06$ to $1.66$). Pasted tumors gain 0.2 ($p=0.38$), and the $t$-interval excludes gains above 0.8 points. The gains are smaller than on BraTS, but not significantly so (Welch $p=0.10$ for \texttt{generated}, $0.06$ for \texttt{blend}). Real-only is already stronger on UCSF (80.0 against 72.3). In a post hoc split of the test cases into thirds by their mean Dice over all models, \texttt{generated} gains most on the hardest third on both datasets (3.5 points on BraTS, 1.9 on UCSF).
+\textbf{On UCSF, the gain is not confirmed.} Generated tumors gain 0.8 points (0.02 to 1.52), which is not significant after the planned correction ($p_H=0.088$), and the bootstrap interval includes zero ($-0.06$ to $1.66$). Pasted tumors gain 0.2 ($p_H=0.38$), and the interval excludes gains above 0.8 points. HD95 is 15.9 voxels for real-only, 15.2 for \texttt{blend} and 14.5 for \texttt{generated} (secondary outcome, cases with empty predictions excluded; $p=0.30$ and $0.03$, uncorrected). The Dice gains are smaller than on BraTS, but not significantly so (Welch $p=0.10$ for \texttt{generated}, $0.06$ for \texttt{blend}).
 
-\textbf{Generated against pasted tumors is undecided.} The difference is 0.5 points in favor of \texttt{generated} on both datasets ($-0.8$ to $1.8$, $p=0.37$ on BraTS; $-0.05$ to $1.15$, $p=0.07$ on UCSF), although generated tumors are far easier to tell from real ones.
+\textbf{Where the gain appears.} Real-only is already stronger on UCSF (80.0 against 72.3). In a post hoc split of the test cases into thirds by their mean Dice over all models, \texttt{generated} gains most on the hardest third on both datasets (3.5 points on BraTS, 1.9 on UCSF) and least on the easiest (0.8 and 0.0).
+
+\textbf{Generated against pasted tumors is undecided.} The difference is 0.5 points in favor of \texttt{generated} on both datasets ($-0.8$ to $1.8$, $p=0.37$ on BraTS; $-0.05$ to $1.15$, $p=0.07$ on UCSF).
 
 \textbf{With 20 labeled cases, no gain is seen.} Pasted tumors are 0.8 points below real-only, and training real-only a second time gives the same drop, so this is noise rather than harm. The interval excludes gains above 1.0 point.
 
-\textbf{A 20-case test set reverses both BraTS findings.} On the 20 cases of the exploratory study, the same models show no significant gain at 8 labels and a significant one at 20 labels ($+0.7$, $p=0.02$). Seeds do not protect against this: a paired test over seeds treats the test cases as fixed, and the bootstrap that also resamples cases includes zero.
+\subsection{How much do the conclusions depend on study size?}
+\begin{table}[t]
+\caption{Post hoc: share of smaller studies, drawn from our own BraTS results with 8 labeled cases, that find a significant gain (paired $t$-test, $p<0.05$, uncorrected), and the range that holds 95\% of their mean gains. No subset finds a significant loss for \texttt{blend}, and 0.05\% of the 20-case subsets do for \texttt{generated}.}
+\label{tab:size}
+\centering\scriptsize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}l r c r c@{}}
+\toprule
+ & \multicolumn{2}{c}{\texttt{generated}} & \multicolumn{2}{c}{\texttt{blend}} \\
+Study & Significant & Mean gain & Significant & Mean gain \\
+\midrule
+20 test cases, 10 seeds & 62\% & $0.0$ to $4.1$ & 38\% & $0.4$ to $2.7$ \\
+50 test cases, 10 seeds & 82\% & $0.8$ to $3.2$ & 57\% & $0.8$ to $2.1$ \\
+100 test cases, 10 seeds & 97\% & $1.3$ to $2.7$ & 77\% & $1.1$ to $1.8$ \\
+\midrule
+220 test cases, 3 seeds & 19\% & $0.4$ to $3.7$ & 9\% & $-0.1$ to $3.0$ \\
+220 test cases, 5 seeds & 42\% & $0.9$ to $3.1$ & 22\% & $0.4$ to $2.5$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Smaller studies would often have missed the BraTS gain or misjudged its size (Table~\ref{tab:size}). With 20 random test cases, the gain of \texttt{generated} is significant in 62\% of draws and its estimate ranges from 0 to 4 points; with three seeds on all 220 cases it is significant in 19\% of subsets.
+
+Our own earlier test set of 20 cases is a concrete example. On it, the same models show no significant gain with 8 labels (Table~\ref{tab:matched}) but a significant one with 20 labels ($+0.7$, $p=0.02$), the reverse of the result on 220 cases. The second error is a rare one: only 0.1\% of random 20-case subsets show a significant gain with 20 labels. It comes from the baseline, not from the synthetic data, because retraining real-only without any synthetic tumors ``gains'' the same 0.7 points on these 20 cases ($p=0.06$). A paired test over seeds does not guard against either error, since it treats the test cases as fixed; the bootstrap that also resamples cases includes zero.
+
+\subsection{Exploratory study: which tumor properties matter?}\label{sec:explore}
+\begin{table}[t]
+\caption{Exploratory study: range of mean Dice over the conditions of each group (20 test cases, 6--10 seeds, pretraining). Supplementary Table~S1 lists every condition. AUC: realism audit (0.5 = indistinguishable from real). Real-only trained for half as many steps and is not comparable (0.778 with 20 labels, 0.745 with 8).}
+\label{tab:explore}
+\centering\scriptsize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+Group (number of conditions) & 20 labels & 8 labels & AUC \\
+\midrule
+Shape: ellipsoids, copied shapes, SH bands (6) & 0.781--0.791 & 0.758--0.766 & 0.89--0.96 \\
+Texture: flat, low, high, all frequencies (4) & 0.780--0.801 & 0.755--0.764 & 0.90--0.98 \\
+Anatomical placement (3) & 0.778--0.791 & 0.759--0.769 & 0.89--0.95 \\
+Pasted real tumors: \texttt{carvemix}, \texttt{blend} (2) & 0.772--0.798 & 0.753--0.757 & 0.53--0.76 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{No property stands out.} With 20 labels the three shape bands do not differ (Friedman $p=0.74$), nor do the four texture conditions ($p=0.20$) or all ten shape and texture conditions together ($p=0.43$; Table~\ref{tab:explore}). With 6 seeds and 20 test cases the pairwise intervals reach about 1 to 4 points, so smaller effects cannot be excluded.
+
+\textbf{Realism does not predict Dice.} Across the 13 generated conditions, realism and Dice gain are unrelated (Spearman $\rho=-0.10$, $p=0.74$ with 20 labels; $\rho=0.14$, $p=0.65$ with 8). Pasted tumors are nearly indistinguishable from real ones for our classifier (\texttt{blend}, AUC 0.53) and generated tumors are easily told apart (0.89--0.98), yet \texttt{place\_tex\_low} and \texttt{blend} do not differ at any label count ($p\ge0.44$).
+
+\textbf{Mixing hurts.} Training on real and synthetic cases together lowered Dice by 4.8 points with 20 labels against real-only with the same number of steps ($p=0.008$, uncorrected).
+
+\textbf{The baseline is as noisy as the effects.} Retraining the six real-only models with identical seeds and settings moved their mean from 0.772 to 0.786. Against the first training, the 13 generated conditions gain 1.6 points on average ($p=0.02$); against the second, 0.2 ($p=0.74$). This, and the unequal number of steps, led us to the matched design.
 
 \section{Discussion and Conclusion}
-Under matched conditions, pretraining on synthetic tumors gives a small gain on BraTS when only 8 labeled cases exist. On UCSF the estimate for generated tumors is positive but smaller and not significant after correction, and pasted tumors show no detectable gain. We therefore do not claim that synthetic tumors help in general when labels are scarce. In the exploratory study neither frequency content nor realism made a detectable difference. One reading is that pretraining teaches roughly where and how bright a tumor is, which helps only where a model with few labels has not yet learned it. That would fit the absence of a gain at 20 labels and the smaller gains on UCSF, where real-only is stronger, but we did not test this mechanism.
+With 8 labeled scans and a matched training budget, pretraining on synthetic tumors gives a small gain on BraTS. On UCSF the estimate for generated tumors is positive but smaller and not significant after correction, and pasted tumors show no detectable gain. We therefore do not claim that synthetic tumors help in general when labels are scarce.
 
-For practice, synthetic tumors may be worth trying when labels number around ten, as pretraining rather than mixed in, but should be checked against real-only on the target data. For evaluation, a synthetic arm should get the same steps as its baseline and only tumors from the baseline's own labels, and effects of 1 to 2 points need large test sets, ten or more seeds and a second dataset.
+One reading is that pretraining teaches roughly where and how bright a tumor is, which helps only where a model with few labels has not yet learned it. That would fit the larger gains on hard cases, the smaller gains on UCSF, where real-only is stronger, the absence of a gain with 20 labels, and the lack of a detectable effect of shape, texture or realism. We did not test this mechanism.
 
-\textbf{Limitations.} The BraTS tests at 10\% and 25\% differ in more than label count: the 25\% test has 5 seeds instead of 10, one synthetic case per real case instead of five, and no generated arm. We therefore cannot say that the gain vanishes because of the added labels, only that it was not found there. Equal steps mean that real-only sees its 8 cases more often, so the test measures the value of synthetic data at a fixed training budget, not the best achievable real-only model. In two of the 30 models at 10\% (real-only and \texttt{blend}, seed 0) training ran on much slower hardware than the rest; without that seed both gains remain (2.0, $p=0.017$; 1.5, $p=0.037$). The exploratory comparisons are uncorrected and small. We study two datasets, one modality (T2), the whole-tumor label and a small 3D U-Net. Models are trained and tested within a dataset, so transfer between hospitals is untested. The UCSF result covers gliomas with a tumor core, mostly glioblastoma, and not the low-grade tumors we dropped; its test set is also smaller. The copy-paste baselines paste into healthy hosts rather than between patient scans as CarveMix originally does, generated tumors exert no mass effect, and the realism audit is a linear classifier on hand-crafted features.
+For practice, synthetic tumors may be worth trying when labels number around ten, as pretraining rather than mixed in, but should be checked against real-only on the target data. For evaluation, a synthetic arm should get the same steps as its baseline and only tumors from the baseline's own labels. Effects of 1 to 2 points need large test sets, ten or more seeds and a second dataset; retraining the baseline once is a cheap check on how much of an effect is noise.
+
+\textbf{Limitations.} We use one small 3D U-Net, one modality (T2) and the whole-tumor label. Whether the gains hold for a stronger pipeline such as full nnU-Net~\cite{isensee2021nnunet}, for multi-channel input or for tumor subregions is untested. Equal steps mean that real-only sees its 8 cases more often, so the test measures the value of synthetic data at a fixed training budget, not against the best achievable real-only model. The synthetic arms also see healthy scans that real-only does not, so we cannot separate the effect of the tumors from that of the additional anatomy. The BraTS tests with 8 and 20 labels differ in more than label count (10 or 5 seeds, five or one synthetic cases per real case, and no generated arm with 20), so we cannot say that the added labels removed the gain, only that none was found there. The generator setting was fixed after the exploratory study, whose 20 test cases are part of the BraTS test set; on the 200 new cases the gain is no smaller. In two of the 30 models with 8 labels on BraTS (real-only and \texttt{blend}, seed 0) training ran on much slower hardware than the rest; without that seed both gains remain (2.0, $p=0.017$; 1.5, $p=0.037$). Models are trained and tested within a dataset, so transfer between hospitals is untested. The UCSF result covers gliomas with a tumor core, mostly glioblastoma, and not the low-grade tumors we dropped. The copy-paste baselines paste into healthy hosts rather than between patient scans as CarveMix originally does, generated tumors exert no mass effect, and the realism audit is a linear classifier on hand-crafted features.
 
 \bibliographystyle{splncs04}
 \bibliography{refs}

@@ -1,0 +1,47 @@
+\documentclass{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{booktabs}
+\renewcommand{\thetable}{S\arabic{table}}
+\begin{document}
+\section*{Supplementary material}
+The matched tests use \texttt{place\_tex\_low} as \texttt{generated}. \texttt{\_x5}: five times as many synthetic as real cases. \texttt{ptl\_blend}: pretraining on \texttt{place\_tex\_low} and \texttt{blend} cases together. With 50\% of the pool (40 cases, 6 seeds), \texttt{place\_tex\_low} and \texttt{blend} reach 0.813 and 0.809. The 25\% and 10\% columns correspond to 20 and 8 labeled cases.
+
+\begin{table}[t]
+\caption{Exploratory study: Dice (mean $\pm$ s.d.\ over seeds) on 20 test cases, pretrain arm unless noted. Synthetic conditions are comparable with each other. $^\dagger$Real-only trained for half as many steps and is given for reference only. AUC: realism audit (0.5 = indistinguishable from real).}
+\label{tab:explore}
+\centering\scriptsize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}l l r r r r@{}}
+\toprule
+Group & Condition & 25\% real & Seeds & 10\% real & AUC \\
+\midrule
+Reference & real-only$^\dagger$ & $0.778$ & 10 & $0.745$ & -- \\
+ & \texttt{sh\_all}, mix arm & $0.724\pm0.030$ & 6 & $0.733\pm0.034$ & 0.96 \\
+\midrule
+Shape & \texttt{round} & $0.782\pm0.013$ & 6 & $0.763\pm0.022$ & 0.89 \\
+ & \texttt{copy} & $0.787\pm0.016$ & 10 & $0.766\pm0.020$ & 0.94 \\
+ & \texttt{sh\_low} ($\ell$ 1--3) & $0.781\pm0.028$ & 6 & $0.762\pm0.024$ & 0.95 \\
+ & \texttt{sh\_mid} ($\ell$ 4--6) & $0.791\pm0.013$ & 10 & $0.758\pm0.028$ & 0.95 \\
+ & \texttt{sh\_high} ($\ell$ 7--10) & $0.790\pm0.010$ & 6 & $0.763\pm0.023$ & 0.94 \\
+ & \texttt{sh\_all} ($\ell$ 1--10) & $0.789\pm0.015$ & 6 & $0.759\pm0.022$ & 0.96 \\
+\midrule
+Texture & \texttt{tex\_flat} & $0.797\pm0.006$ & 6 & $0.755\pm0.022$ & 0.94 \\
+ & \texttt{tex\_low} & $0.801\pm0.014$ & 6 & $0.755\pm0.044$ & 0.90 \\
+ & \texttt{tex\_high} & $0.789\pm0.011$ & 6 & $0.764\pm0.023$ & 0.98 \\
+ & \texttt{tex\_all} & $0.780\pm0.027$ & 6 & $0.761\pm0.036$ & 0.96 \\
+\midrule
+Placement & \texttt{place} & $0.782\pm0.041$ & 6 & $0.768\pm0.019$ & 0.95 \\
+ & \texttt{place\_sh\_low} & $0.778\pm0.029$ & 6 & $0.769\pm0.021$ & 0.94 \\
+ & \texttt{place\_tex\_low} & $0.791\pm0.025$ & 10 & $0.759\pm0.025$ & 0.89 \\
+\midrule
+Paste & \texttt{carvemix} & $0.772\pm0.039$ & 10 & $0.757\pm0.023$ & 0.76 \\
+ & \texttt{blend} & $0.798\pm0.011$ & 10 & $0.753\pm0.017$ & 0.53 \\
+\midrule
+Combined & \texttt{ptl\_blend} & $0.801\pm0.013$ & 6 & $0.762\pm0.017$ & 0.64 \\
+\midrule
+Scale 5$\times$ & \texttt{place\_tex\_low\_x5} & $0.773\pm0.021$ & 6 & $0.750\pm0.027$ & 0.89 \\
+ & \texttt{blend\_x5} & $0.805\pm0.009$ & 6 & $0.763\pm0.020$ & 0.53 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\end{document}
