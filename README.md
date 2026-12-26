@@ -92,6 +92,8 @@ To see how this works on one tumor (boundary and frequency heatmaps of a real tu
 
 [`colab_fair_ucsf.ipynb`](colab_fair_ucsf.ipynb) repeats the 10% test on a second dataset, UCSF-PDGM, using only patients that TCIA does not list as BraTS 2021 cases (199) and whose tumor has a core the generator can learn from (119, mostly glioblastomas) (`python -m synth.prepare_ucsf`).
 
+[`colab_fair_nnunet.ipynb`](colab_fair_nnunet.ipynb) repeats the 8-case test on BraTS and UCSF with nnU-Net's network and training recipe instead of the small U-Net (`python -m synth.pilot --net nnunet`). It has not been run yet.
+
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
 ![Tumor Inserted](axial_slice.png)

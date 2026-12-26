@@ -413,3 +413,21 @@ def test_prepare_ucsf_drops_brats_patients_and_registers(tmp_path):
     bad = tmp_path / "bad.csv"; bad.write_text("ID,BraTS21 ID\nUCSF-PDGM-004,\n")
     with pytest.raises(ValueError):
         independent_patients(bad)
+
+
+def test_nnunet_learns_and_plugs_into_evaluate():
+    import pytest
+    pytest.importorskip("nnunetv2")
+    import torch
+    from synth.nnunet import fit
+    from synth.train import evaluate
+    m = torch.zeros(1, 32, 32, 32); m[0, 8:22, 8:22, 8:22] = 1
+    data = [(m * 4 + torch.randn(1, 32, 32, 32) * 0.1 - 1, m)]
+    torch.manual_seed(0); np.random.seed(0)
+    model = fit(data, 0, "cpu", 5, (64, 64, 64))
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    model = fit(data, 0, "cpu", 15, (64, 64, 64), model=model)  # phase 2 continues the same network
+    assert any(not torch.equal(before[k], v) for k, v in model.state_dict().items())
+    per_case = []
+    dice, _, _ = evaluate(model, data, "cpu", (64, 64, 64), per_case)
+    assert dice > 0.5 and len(per_case) == 1
