@@ -90,7 +90,7 @@ To see how this works on one tumor (boundary and frequency heatmaps of a real tu
 
 [`colab_fair_pilot.ipynb`](colab_fair_pilot.ipynb) is a small matched test of real-only against pasted real tumors: equal training steps, donors limited to each run's own real cases, augmentation, and 200 test cases (`python -m synth.pilot`). [`colab_fair_10.ipynb`](colab_fair_10.ipynb) repeats it at 10% real data with 10 seeds and adds generated tumors whose shape and texture libraries come only from each run's own real cases (`python -m synth.fair_data`).
 
-[`colab_fair_ucsf.ipynb`](colab_fair_ucsf.ipynb) repeats the 10% test on a second dataset, UCSF-PDGM, using only patients that TCIA does not list as BraTS 2021 cases (199) and whose tumor has a core the generator can learn from (119, mostly glioblastomas) (`python -m synth.prepare_ucsf`). It has not been run yet.
+[`colab_fair_ucsf.ipynb`](colab_fair_ucsf.ipynb) repeats the 10% test on a second dataset, UCSF-PDGM, using only patients that TCIA does not list as BraTS 2021 cases (199) and whose tumor has a core the generator can learn from (119, mostly glioblastomas) (`python -m synth.prepare_ucsf`).
 
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
@@ -120,23 +120,27 @@ PYTHONPATH=src python -m synth.audit --real data/real --synth data/synth
 
 ## Results
 
-### Do synthetic tumors help? (matched tests, 25 Dec 2026)
+### Do synthetic tumors help? (matched tests, 26 Dec 2026)
 
-**Yes with 8 real cases, by a small margin. No gain was seen with 20.**
+**On BraTS with 8 real cases, yes, by a small margin. A repeat on UCSF did not confirm it, and no gain was seen with 20 real cases.**
 
 ![Dice gain over real-only in the matched tests](results/fair_tests.png)
 
-| Real cases per run | Pretrained on | Dice (real-only) | Gain, points (95% interval) | p |
+| Real cases per run | Pretrained on | Dice (real-only) | Gain, points (95% t-interval over seeds) | p |
 |---|---|---|---|---|
-| 8 (10%), 10 seeds | Generated tumors | 74.3 (72.3) | **+2.0** (0.6 to 3.4) | 0.017, corrected |
-| 8 (10%), 10 seeds | Pasted real tumors (`blend`) | 73.7 (72.3) | **+1.5** (0.2 to 2.7) | 0.028, corrected |
-| 20 (25%), 5 seeds | Pasted real tumors (`blend`) | 74.8 (75.6) | -0.8 (-2.5 to 1.0) | 0.28 |
+| BraTS, 8 (10%), 10 seeds | Generated tumors | 74.3 (72.3) | **+2.0** (0.6 to 3.4) | 0.017, corrected |
+| BraTS, 8 (10%), 10 seeds | Pasted real tumors (`blend`) | 73.7 (72.3) | **+1.5** (0.2 to 2.7) | 0.028, corrected |
+| UCSF, 8, 15 seeds | Generated tumors | 80.8 (80.0) | +0.8 (0.02 to 1.52) | 0.088, corrected |
+| UCSF, 8, 15 seeds | Pasted real tumors (`blend`) | 80.2 (80.0) | +0.2 (-0.30 to 0.75) | 0.38, corrected |
+| BraTS, 20 (25%), 5 seeds | Pasted real tumors (`blend`) | 74.8 (75.6) | -0.8 (-2.5 to 1.0) | 0.28 |
 
-Every model trains for the same number of steps, synthetic tumors are made only from the real cases of the same run, and testing uses 220 cases. Generated and pasted tumors do not differ (p = 0.37). HD95 does not improve.
+Every model trains for the same number of steps, synthetic tumors are made only from the real cases of the same run, and testing uses 220 cases on BraTS and 79 on UCSF. No significant difference between generated and pasted tumors was found (p = 0.37 on BraTS, 0.07 on UCSF). HD95 does not improve on BraTS.
 
-The two tests also differ in seeds and in synthetic cases per real case (5 at 10%, 1 at 25%), so they do not prove that the gain disappears because of the extra labels. Two of the 30 models at 10% (seed 0) ran on much slower hardware; without that seed both gains remain.
+For generated tumors on UCSF, a bootstrap that also resamples the test cases gives -0.06 to 1.66, which includes zero. `synth.pilot --report` prints this bootstrap interval; the table shows the t-interval. The UCSF cases are patients who are not in BraTS 2021 and whose tumor has a core, mostly glioblastoma.
 
-Data: [`results/fair_10.json`](results/fair_10.json), [`results/fair_pilot_25.json`](results/fair_pilot_25.json). Print all numbers with `PYTHONPATH=src python -m synth.pilot --out results/fair_10.json --report`; redraw the figure with `python results/plot_fair.py`. The paper is in [`paper/`](paper/).
+The two BraTS tests also differ in seeds and in synthetic cases per real case (5 at 10%, 1 at 25%), so they do not prove that the gain disappears because of the extra labels. Two of the 30 models at 10% (seed 0) ran on much slower hardware; without that seed both gains remain.
+
+Data: [`results/fair_10.json`](results/fair_10.json), [`results/fair_ucsf.json`](results/fair_ucsf.json), [`results/fair_pilot_25.json`](results/fair_pilot_25.json). Print all numbers with `PYTHONPATH=src python -m synth.pilot --out results/fair_10.json --report`; redraw the figure with `python results/plot_fair.py`. The paper is in [`paper/`](paper/).
 
 ### Do the tumor's frequencies matter?
 
