@@ -92,7 +92,7 @@ To see how this works on one tumor (boundary and frequency heatmaps of a real tu
 
 [`colab_fair_ucsf.ipynb`](colab_fair_ucsf.ipynb) repeats the 10% test on a second dataset, UCSF-PDGM, using only patients that TCIA does not list as BraTS 2021 cases (199) and whose tumor has a core the generator can learn from (119, mostly glioblastomas) (`python -m synth.prepare_ucsf`).
 
-[`colab_fair_nnunet.ipynb`](colab_fair_nnunet.ipynb) repeats the 8-case test on BraTS and UCSF with nnU-Net's network and training recipe instead of the small U-Net (`python -m synth.pilot --net nnunet`). On BraTS (10 seeds) generated tumors gave no detectable gain: +0.05 Dice points, 95% interval -1.9 to 2.0 ([`results/fair_nnunet_brats.json`](results/fair_nnunet_brats.json)). The UCSF half is still running.
+[`colab_fair_nnunet.ipynb`](colab_fair_nnunet.ipynb) repeats the 8-case test on BraTS and UCSF with nnU-Net's network and training recipe instead of the small U-Net (`python -m synth.pilot --net nnunet`). With 10 seeds each, generated tumors gave no detectable gain on BraTS (+0.05 Dice points, 95% interval -1.9 to 2.0, [`results/fair_nnunet_brats.json`](results/fair_nnunet_brats.json)) or UCSF (-0.3, -1.2 to 0.5, [`results/fair_nnunet_ucsf.json`](results/fair_nnunet_ucsf.json)).
 
 Every tumor parameter lives in [`configs/tumor.yaml`](configs/tumor.yaml), and the same seed always gives the same volume and mask. The original exploration is in `synthetic_tumor.ipynb`.
 
