@@ -43,7 +43,7 @@ The second phase uses the run's real cases in every arm. The donors of \texttt{b
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[node distance=3mm and 3mm, every node/.style={font=\tiny, align=center}, box/.style={draw, rounded corners=2pt, minimum height=9mm, text width=16mm, fill=gray!8}, arr/.style={-{Stealth[length=1.6mm]}}]
+\begin{tikzpicture}[node distance=4mm and 2.2mm, every node/.style={font=\scriptsize, align=center}, box/.style={draw, rounded corners=2pt, minimum height=11mm, text width=17mm, fill=gray!8}, arr/.style={-{Stealth[length=1.6mm]}}]
 \node[box] (bank) {Real tumor masks\\(labeled cases)};
 \node[box, right=of bank] (sh) {SH radial maps\\per layer, $\ell\le 10$};
 \node[box, right=of sh] (band) {Renew SH degrees\\$\ell_{lo}$--$\ell_{hi}$ (real power)};
@@ -136,7 +136,7 @@ Earlier 20 & \texttt{blend} & 80.0 & $+0.7$ & $0.2$ to $1.2$ & $-0.5$ to $2.5$ &
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.74\columnwidth, height=6.1cm, xmin=-4, xmax=7, ymin=0.4, ymax=8.6, y dir=reverse,
+\begin{axis}[width=0.74\columnwidth, height=7.4cm, xmin=-4, xmax=7, ymin=0.4, ymax=8.6, y dir=reverse,
   xlabel={Dice gain over real-only (points)}, ytick={1,2,3,4,5,6,7,8},
   yticklabels={{\texttt{generated}, BraTS, 8},{\texttt{generated}, UCSF, 8},{\texttt{blend}, BraTS, 8},{\texttt{blend}, UCSF, 8},{\texttt{blend}, BraTS, 20},{real-only again, BraTS, 20},{\texttt{generated}, nnU-Net, BraTS, 8},{\texttt{generated}, nnU-Net, UCSF, 8}},
   label style={font=\scriptsize}, tick label style={font=\scriptsize}, xmajorgrids, grid style={gray!20}]
@@ -177,7 +177,7 @@ Earlier 20 & \texttt{blend} & 80.0 & $+0.7$ & $0.2$ to $1.2$ & $-0.5$ to $2.5$ &
 \caption{Post hoc: share of smaller studies, drawn from our own BraTS results with 8 labeled cases, that find a significant gain (paired $t$-test, $p<0.05$, uncorrected), and the range that holds 95\% of their mean gains. No subset finds a significant loss for \texttt{blend}, and 0.05\% of the 20-case subsets do for \texttt{generated}.}
 \label{tab:size}
 \centering\scriptsize
-\setlength{\tabcolsep}{3.5pt}
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}l r c r c@{}}
 \toprule
  & \multicolumn{2}{c}{\texttt{generated}} & \multicolumn{2}{c}{\texttt{blend}} \\
@@ -202,7 +202,7 @@ Our own earlier test set of 20 cases is a concrete example. On it, the same mode
 \caption{Exploratory study: range of mean Dice over the conditions of each group (20 test cases, 6--10 seeds, pretraining). The public repository lists every condition. AUC: realism audit (0.5 = indistinguishable from real). Real-only trained for half as many steps and is not comparable (0.778 with 20 labels, 0.745 with 8).}
 \label{tab:explore}
 \centering\scriptsize
-\setlength{\tabcolsep}{3.5pt}
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}l c c c@{}}
 \toprule
 Group (number of conditions) & 20 labels & 8 labels & AUC \\
